@@ -33,8 +33,4 @@ public class User extends AuditEntity {
             inverseJoinColumns = @JoinColumn(name = "role_id")
     )
     private Set<Role> roles;
-
-    @OneToOne(mappedBy = "user",
-            fetch = FetchType.LAZY)
-    private Employee employee;
 }

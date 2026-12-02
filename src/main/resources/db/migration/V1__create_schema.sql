@@ -132,7 +132,7 @@ CREATE TABLE refresh_tokens
 (
     id         BIGSERIAL PRIMARY KEY,
     user_id    BIGINT       NOT NULL,
-    token      VARCHAR(500) NOT NULL,
+    token      VARCHAR(500) NOT NULL UNIQUE,
     expires_at TIMESTAMP    NOT NULL,
     is_revoked BOOLEAN      NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
