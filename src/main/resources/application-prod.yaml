@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: resource-allocation-system
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/resource_allocation
+    username: postgres
+    password: postgres
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+    show-sql: true
+
+    properties:
+      hibernate:
+        format_sql: true
+
+management:
+  endpoint:
+    health:
+      show-details: when-authorized
