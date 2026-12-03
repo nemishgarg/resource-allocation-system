@@ -1,36 +1,30 @@
 package com.resourceallocation.project.dto;
 
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
 
 import java.time.LocalDate;
 import java.util.List;
 
-@Getter
-@Setter
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class ProjectDetailResponse {
+public record ProjectDetailResponse(
 
-    private Long id;
+        Long id,
 
-    private String projectCode;
+        String projectCode,
 
-    private String name;
+        String name,
 
-    private String description;
+        String description,
 
-    private String ownerName;
+        String ownerName,
 
-    private String status;
+        String status,
 
-    private LocalDate startDate;
+        LocalDate startDate,
 
-    private LocalDate targetEndDate;
+        LocalDate targetEndDate,
 
-    private List<ProjectRequirementResponse> requirements;
+        List<ProjectRequirementResponse> requirements
+
+) {
 }

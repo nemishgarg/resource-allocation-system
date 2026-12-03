@@ -1,33 +1,27 @@
 package com.resourceallocation.allocation.dto;
 
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
 
 import java.time.LocalDate;
 
-@Getter
-@Setter
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class AllocationResponse {
+public record AllocationResponse(
 
-    private Long id;
+        Long id,
 
-    private String employeeName;
+        String employeeName,
 
-    private String employeeCode;
+        String employeeCode,
 
-    private String projectName;
+        String projectName,
 
-    private String skillName;
+        String skillName,
 
-    private Integer allocationPercentage;
+        Integer allocationPercentage,
 
-    private LocalDate startDate;
+        LocalDate startDate,
 
-    private LocalDate endDate;
+        LocalDate endDate
+
+) {
 }

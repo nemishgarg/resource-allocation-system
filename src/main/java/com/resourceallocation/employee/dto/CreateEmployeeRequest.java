@@ -10,9 +10,6 @@ import java.util.List;
 public record CreateEmployeeRequest(
 
         @NotBlank
-        String employeeCode,
-
-        @NotBlank
         String firstName,
 
         @NotBlank

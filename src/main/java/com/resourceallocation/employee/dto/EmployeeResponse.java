@@ -1,38 +1,32 @@
 package com.resourceallocation.employee.dto;
 
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
 
 import java.time.LocalDate;
 import java.util.List;
 
-@Getter
-@Setter
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class EmployeeResponse {
+public record EmployeeResponse(
 
-    private Long id;
+        Long id,
 
-    private String employeeCode;
+        String employeeCode,
 
-    private String firstName;
+        String firstName,
 
-    private String lastName;
+        String lastName,
 
-    private String email;
+        String email,
 
-    private String designationName;
+        String designationName,
 
-    private String managerName;
+        String managerName,
 
-    private List<String> skills;
+        List<String> skills,
 
-    private String employmentStatus;
+        String employmentStatus,
 
-    private LocalDate joinDate;
+        LocalDate joinDate
+
+) {
 }
