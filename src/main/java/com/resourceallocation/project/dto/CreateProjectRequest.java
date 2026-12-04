@@ -10,9 +10,6 @@ import java.util.List;
 public record CreateProjectRequest(
 
         @NotBlank
-        String projectCode,
-
-        @NotBlank
         String name,
 
         String description,
