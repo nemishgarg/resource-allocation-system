@@ -25,7 +25,7 @@ public class RefreshToken {
     private User user;
 
     @Column(nullable = false, unique = true, length = 500)
-    private String token;
+    private String tokenHash;
 
     @Column(nullable = false)
     private LocalDateTime expiresAt;
