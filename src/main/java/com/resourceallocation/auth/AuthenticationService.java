@@ -1,30 +1,37 @@
 package com.resourceallocation.auth;
 
+import com.resourceallocation.auth.dto.AuthResponse;
 import com.resourceallocation.auth.dto.AuthenticationResult;
 import com.resourceallocation.auth.dto.LoginRequest;
-import com.resourceallocation.exception.BusinessValidationException;
+import com.resourceallocation.exception.InvalidRefreshTokenException;
+import com.resourceallocation.role.Role;
 import com.resourceallocation.security.JwtService;
+import com.resourceallocation.security.TokenHashService;
 import com.resourceallocation.security.UserPrincipal;
 import com.resourceallocation.security.UserPrincipalMapper;
 import com.resourceallocation.security.config.JwtProperties;
 import com.resourceallocation.user.User;
 import com.resourceallocation.user.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class AuthenticationService {
 
+    private final AuthenticationManager authenticationManager;
+
     private final UserRepository userRepository;
 
     private final RefreshTokenRepository refreshTokenRepository;
 
-    private final PasswordEncoder passwordEncoder;
+    private final TokenHashService tokenHashService;
 
     private final JwtService jwtService;
 
@@ -32,42 +39,86 @@ public class AuthenticationService {
 
     public AuthenticationResult login(LoginRequest request) {
 
+        authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(request.email(), request.password()));
+
         User user = userRepository.findByEmail(request.email())
-                .orElseThrow(() -> new BusinessValidationException("Invalid email or password"));
+                .orElseThrow();
 
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-
-            throw new BusinessValidationException("Invalid email or password");
-        }
-
-        if (!Boolean.TRUE.equals(user.getIsActive())) {
-
-            throw new BusinessValidationException("User account is disabled");
-        }
+        List<String> roles = user.getRoles()
+                .stream()
+                .map(Role::getName)
+                .toList();
 
         UserPrincipal principal = UserPrincipalMapper.toPrincipal(user);
-
         String accessToken = jwtService.generateAccessToken(principal);
-
         String refreshToken = jwtService.generateRefreshToken(principal);
 
-        String refreshTokenHash = passwordEncoder.encode(refreshToken);
-
-        RefreshToken refreshTokenEntity = new RefreshToken();
-
-        refreshTokenEntity.setUser(user);
-
-        refreshTokenEntity.setTokenHash(refreshTokenHash);
-
-        refreshTokenEntity.setExpiresAt(LocalDateTime.now()
-                .plus(Duration.ofMillis(jwtProperties.getRefreshTokenExpirationMs())));
-
-        refreshTokenRepository.save(refreshTokenEntity);
+        saveRefreshToken(user, refreshToken);
 
         return AuthenticationResult.builder()
                 .accessToken(accessToken)
                 .refreshToken(refreshToken)
                 .expiresIn(jwtProperties.getAccessTokenExpirationMs())
+                .roles(roles)
                 .build();
+    }
+
+    private void saveRefreshToken(User user, String refreshToken) {
+
+        String refreshTokenHash = tokenHashService.sha256(refreshToken);
+
+        RefreshToken entity = new RefreshToken();
+        entity.setUser(user);
+        entity.setTokenHash(refreshTokenHash);
+        entity.setExpiresAt(LocalDateTime.now()
+                .plus(Duration.ofMillis(jwtProperties.getRefreshTokenExpirationMs())));
+
+        refreshTokenRepository.save(entity);
+    }
+
+    public AuthResponse refreshToken(String refreshToken) {
+
+        if (jwtService.isTokenExpired(refreshToken)) {
+
+            throw new InvalidRefreshTokenException("Invalid or expired refresh token");
+        }
+
+        String tokenHash = tokenHashService.sha256(refreshToken);
+
+        RefreshToken storedToken = refreshTokenRepository.findByTokenHash(tokenHash)
+                .orElseThrow(() -> new InvalidRefreshTokenException("Invalid or expired refresh token"));
+
+        if (Boolean.TRUE.equals(storedToken.getIsRevoked())) {
+
+            throw new InvalidRefreshTokenException("Invalid or expired refresh token");
+        }
+
+        User user = storedToken.getUser();
+
+        UserPrincipal principal = UserPrincipalMapper.toPrincipal(user);
+        String accessToken = jwtService.generateAccessToken(principal);
+
+        List<String> roles = user.getRoles()
+                .stream()
+                .map(Role::getName)
+                .toList();
+
+        return AuthResponse.builder()
+                .accessToken(accessToken)
+                .expiresIn(jwtProperties.getAccessTokenExpirationMs())
+                .roles(roles)
+                .build();
+    }
+
+    public void logout(String refreshToken) {
+
+        String tokenHash = tokenHashService.sha256(refreshToken);
+
+        RefreshToken storedToken = refreshTokenRepository.findByTokenHash(tokenHash)
+                .orElseThrow(() -> new InvalidRefreshTokenException("Invalid refresh token"));
+
+        storedToken.setIsRevoked(true);
+
+        refreshTokenRepository.save(storedToken);
     }
 }
