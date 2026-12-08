@@ -1,10 +1,8 @@
 package com.resourceallocation.exception;
 
-public class BusinessValidationException
-        extends RuntimeException {
+public class BusinessValidationException extends RuntimeException {
 
-    public BusinessValidationException(
-            String message) {
+    public BusinessValidationException(String message) {
 
         super(message);
     }
