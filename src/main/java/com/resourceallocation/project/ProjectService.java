@@ -1,0 +1,201 @@
+package com.resourceallocation.project;
+
+import com.resourceallocation.common.enums.EmploymentStatus;
+import com.resourceallocation.common.enums.ProjectStatus;
+import com.resourceallocation.employee.Employee;
+import com.resourceallocation.employee.EmployeeRepository;
+import com.resourceallocation.exception.BusinessValidationException;
+import com.resourceallocation.exception.ResourceNotFoundException;
+import com.resourceallocation.project.dto.*;
+import com.resourceallocation.security.CurrentUserService;
+import com.resourceallocation.skill.Skill;
+import com.resourceallocation.skill.SkillRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+@Service
+@RequiredArgsConstructor
+@Transactional
+public class ProjectService {
+
+    private final ProjectRepository projectRepository;
+
+    private final ProjectRequirementRepository projectRequirementRepository;
+
+    private final EmployeeRepository employeeRepository;
+
+    private final SkillRepository skillRepository;
+
+    private final CurrentUserService currentUserService;
+
+    public ProjectDetailResponse createProject(CreateProjectRequest request) {
+
+        validateProjectDates(request.startDate(), request.targetEndDate());
+        validateDuplicateSkills(request.requirements());
+
+        Employee owner = getProjectOwner(request.ownerId());
+        Employee createdBy = currentUserService.getCurrentEmployee();
+
+        Project project = new Project();
+
+        project.setProjectCode(generateProjectCode());
+        project.setName(request.name());
+        project.setDescription(request.description());
+        project.setStatus(ProjectStatus.PLANNED);
+        project.setStartDate(request.startDate());
+        project.setTargetEndDate(request.targetEndDate());
+        project.setOwner(owner);
+        project.setCreatedBy(createdBy);
+
+        project = projectRepository.save(project);
+
+        createProjectRequirements(project, request.requirements());
+
+        project.setRequirements(projectRequirementRepository.findByProjectId(project.getId()));
+
+        return ProjectMapper.toDetailResponse(project);
+    }
+
+    @Transactional(readOnly = true)
+    public ProjectDetailResponse getProjectById(Long projectId) {
+
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
+
+        project.setRequirements(projectRequirementRepository.findByProjectId(project.getId()));
+
+        return ProjectMapper.toDetailResponse(project);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ProjectListResponse> getProjects(Pageable pageable) {
+
+        return projectRepository.findAll(pageable)
+                .map(ProjectMapper::toListResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProjectSummaryResponse> getProjectSummaries() {
+
+        return projectRepository.findAll()
+                .stream()
+                .map(ProjectMapper::toSummaryResponse)
+                .toList();
+    }
+
+    public ProjectDetailResponse updateProject(Long projectId, UpdateProjectRequest request) {
+
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
+
+        validateProjectDates(request.startDate(), request.targetEndDate());
+        validateDuplicateSkills(request.requirements());
+        validateStatusRules(project, request);
+
+        Employee owner = getProjectOwner(request.ownerId());
+
+        project.setName(request.name());
+        project.setDescription(request.description());
+        project.setOwner(owner);
+        project.setTargetEndDate(request.targetEndDate());
+        project.setStatus(request.status());
+
+        if (project.getStatus() == ProjectStatus.PLANNED) {
+            project.setStartDate(request.startDate());
+        }
+
+        projectRepository.save(project);
+
+        projectRequirementRepository.deleteAll(projectRequirementRepository.findByProjectId(projectId));
+
+        createProjectRequirements(project, request.requirements());
+
+        project.setRequirements(projectRequirementRepository.findByProjectId(project.getId()));
+
+        return ProjectMapper.toDetailResponse(project);
+
+        // TODO:
+        // Validate project date changes against
+        // allocations once allocation module is implemented.
+
+        // TODO:
+        // Prevent removal/reduction of requirements
+        // that are already allocated.
+    }
+
+    private Employee getProjectOwner(Long ownerId) {
+
+        Employee owner = employeeRepository.findById(ownerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Project owner not found"));
+
+        if (owner.getEmploymentStatus() != EmploymentStatus.ACTIVE) {
+            throw new BusinessValidationException("Only active employees can be assigned as project owners");
+        }
+
+        return owner;
+    }
+
+    private void createProjectRequirements(Project project, List<ProjectRequirementRequest> requirements) {
+
+        for (ProjectRequirementRequest request : requirements) {
+
+            Skill skill = skillRepository.findById(request.skillId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Skill not found"));
+
+            ProjectRequirement requirement = new ProjectRequirement();
+
+            requirement.setProject(project);
+            requirement.setSkill(skill);
+            requirement.setRequiredCapacityPercentage(request.requiredCapacityPercentage());
+
+            projectRequirementRepository.save(requirement);
+        }
+    }
+
+    private void validateProjectDates(LocalDate startDate, LocalDate targetEndDate) {
+
+        if (targetEndDate != null && targetEndDate.isBefore(startDate)) {
+            throw new BusinessValidationException("Target end date cannot be before project start date");
+        }
+    }
+
+    private void validateDuplicateSkills(List<ProjectRequirementRequest> requirements) {
+
+        Set<Long> skillIds = new HashSet<>();
+
+        for (ProjectRequirementRequest requirement : requirements) {
+            if (!skillIds.add(requirement.skillId())) {
+                throw new BusinessValidationException("Duplicate project skill requirements are not allowed");
+            }
+        }
+    }
+
+    private void validateStatusRules(Project project, UpdateProjectRequest request) {
+
+        if ((project.getStatus() == ProjectStatus.COMPLETED || project.getStatus() == ProjectStatus.CANCELLED) && project.getStatus() != request.status()) {
+
+            throw new BusinessValidationException("Completed or cancelled projects cannot be reopened");
+        }
+
+        if (project.getStatus() == ProjectStatus.ACTIVE && !project.getStartDate()
+                .equals(request.startDate())) {
+
+            throw new BusinessValidationException("Project start date cannot be changed once the project is active");
+        }
+    }
+
+    private String generateProjectCode() {
+
+        Long sequence = projectRepository.getNextProjectCodeSequence();
+
+        return String.format("PRJ%03d", sequence);
+    }
+}

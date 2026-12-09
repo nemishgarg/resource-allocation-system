@@ -1,5 +1,6 @@
 package com.resourceallocation.project.dto;
 
+import com.resourceallocation.common.enums.ProjectStatus;
 import lombok.Builder;
 
 import java.time.LocalDate;
@@ -18,7 +19,7 @@ public record ProjectDetailResponse(
 
         String ownerName,
 
-        String status,
+        ProjectStatus status,
 
         LocalDate startDate,
 

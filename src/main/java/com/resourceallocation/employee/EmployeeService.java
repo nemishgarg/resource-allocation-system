@@ -170,17 +170,7 @@ public class EmployeeService {
 
         return employeeRepository.findAll()
                 .stream()
-                .map(this::toSummaryResponse)
+                .map(EmployeeMapper::toSummaryResponse)
                 .toList();
-    }
-
-    private EmployeeSummaryResponse toSummaryResponse(Employee employee) {
-
-        return new EmployeeSummaryResponse(
-                employee.getId(),
-                employee.getEmployeeCode(),
-                employee.getFirstName()
-                        + " "
-                        + employee.getLastName());
     }
 }

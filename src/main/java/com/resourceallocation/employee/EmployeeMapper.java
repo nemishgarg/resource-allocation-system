@@ -1,6 +1,7 @@
 package com.resourceallocation.employee;
 
 import com.resourceallocation.employee.dto.EmployeeResponse;
+import com.resourceallocation.employee.dto.EmployeeSummaryResponse;
 import com.resourceallocation.skill.Skill;
 
 import java.util.List;
@@ -39,5 +40,11 @@ public final class EmployeeMapper {
                 .employmentStatus(employee.getEmploymentStatus())
                 .joinDate(employee.getJoinDate())
                 .build();
+    }
+
+    public static EmployeeSummaryResponse toSummaryResponse(Employee employee) {
+
+        return new EmployeeSummaryResponse(employee.getId(), employee.getEmployeeCode(),
+                employee.getFirstName() + " " + employee.getLastName());
     }
 }

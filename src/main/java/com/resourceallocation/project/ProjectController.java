@@ -1,0 +1,51 @@
+package com.resourceallocation.project;
+
+import com.resourceallocation.project.dto.*;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/projects")
+@RequiredArgsConstructor
+public class ProjectController {
+
+    private final ProjectService projectService;
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public ProjectDetailResponse createProject(@Valid @RequestBody CreateProjectRequest request) {
+
+        return projectService.createProject(request);
+    }
+
+    @GetMapping("/{projectId}")
+    public ProjectDetailResponse getProjectById(@PathVariable Long projectId) {
+
+        return projectService.getProjectById(projectId);
+    }
+
+    @GetMapping
+    public Page<ProjectListResponse> getProjects(Pageable pageable) {
+
+        return projectService.getProjects(pageable);
+    }
+
+    @GetMapping("/summary")
+    public List<ProjectSummaryResponse> getProjectSummaries() {
+
+        return projectService.getProjectSummaries();
+    }
+
+    @PutMapping("/{projectId}")
+    public ProjectDetailResponse updateProject(@PathVariable Long projectId,
+                                               @Valid @RequestBody UpdateProjectRequest request) {
+
+        return projectService.updateProject(projectId, request);
+    }
+}

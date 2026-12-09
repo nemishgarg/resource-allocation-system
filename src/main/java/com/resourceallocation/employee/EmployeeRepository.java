@@ -12,6 +12,8 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
 
     boolean existsByEmployeeCode(String employeeCode);
 
+    Optional<Employee> findByUserId(Long userId);
+
     @Query(value = "SELECT nextval('emp_code_seq')", nativeQuery = true)
     Long getNextEmployeeCodeSequence();
 }
