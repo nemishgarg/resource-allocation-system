@@ -1,5 +1,7 @@
 package com.resourceallocation.project;
 
+import com.resourceallocation.allocation.ResourceAllocation;
+import com.resourceallocation.allocation.ResourceAllocationRepository;
 import com.resourceallocation.common.enums.EmploymentStatus;
 import com.resourceallocation.common.enums.ProjectStatus;
 import com.resourceallocation.employee.Employee;
@@ -33,6 +35,8 @@ public class ProjectService {
     private final EmployeeRepository employeeRepository;
 
     private final SkillRepository skillRepository;
+
+    private final ResourceAllocationRepository resourceAllocationRepository;
 
     private final CurrentUserService currentUserService;
 
@@ -97,6 +101,7 @@ public class ProjectService {
                 .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
 
         validateProjectDates(request.startDate(), request.targetEndDate());
+        validateProjectDateChange(project, request.startDate(), request.targetEndDate());
         validateDuplicateSkills(request.requirements());
         validateStatusRules(project, request);
 
@@ -106,9 +111,12 @@ public class ProjectService {
         project.setDescription(request.description());
         project.setOwner(owner);
         project.setTargetEndDate(request.targetEndDate());
+
+        boolean wasPlanned = project.getStatus() == ProjectStatus.PLANNED;
+
         project.setStatus(request.status());
 
-        if (project.getStatus() == ProjectStatus.PLANNED) {
+        if (wasPlanned) {
             project.setStartDate(request.startDate());
         }
 
@@ -121,14 +129,6 @@ public class ProjectService {
         project.setRequirements(projectRequirementRepository.findByProjectId(project.getId()));
 
         return ProjectMapper.toDetailResponse(project);
-
-        // TODO:
-        // Validate project date changes against
-        // allocations once allocation module is implemented.
-
-        // TODO:
-        // Prevent removal/reduction of requirements
-        // that are already allocated.
     }
 
     private Employee getProjectOwner(Long ownerId) {
@@ -181,14 +181,30 @@ public class ProjectService {
     private void validateStatusRules(Project project, UpdateProjectRequest request) {
 
         if ((project.getStatus() == ProjectStatus.COMPLETED || project.getStatus() == ProjectStatus.CANCELLED) && project.getStatus() != request.status()) {
-
             throw new BusinessValidationException("Completed or cancelled projects cannot be reopened");
         }
 
         if (project.getStatus() == ProjectStatus.ACTIVE && !project.getStartDate()
                 .equals(request.startDate())) {
-
             throw new BusinessValidationException("Project start date cannot be changed once the project is active");
+        }
+    }
+
+    private void validateProjectDateChange(Project project, LocalDate newStartDate, LocalDate newTargetEndDate) {
+
+        List<ResourceAllocation> allocations = resourceAllocationRepository.findByProjectId(project.getId());
+
+        for (ResourceAllocation allocation : allocations) {
+
+            if (allocation.getStartDate()
+                    .isBefore(newStartDate)) {
+                throw new BusinessValidationException("Project dates cannot be updated because existing allocations " + "start before the proposed project start date");
+            }
+
+            if (newTargetEndDate != null && allocation.getEndDate() != null && allocation.getEndDate()
+                    .isAfter(newTargetEndDate)) {
+                throw new BusinessValidationException("Project dates cannot be updated because existing allocations " + "extend beyond the proposed project end date");
+            }
         }
     }
 

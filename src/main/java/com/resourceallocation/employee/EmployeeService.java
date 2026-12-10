@@ -1,5 +1,6 @@
 package com.resourceallocation.employee;
 
+import com.resourceallocation.allocation.ResourceAllocationRepository;
 import com.resourceallocation.common.enums.EmploymentStatus;
 import com.resourceallocation.designation.Designation;
 import com.resourceallocation.designation.DesignationRepository;
@@ -22,8 +23,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -44,13 +47,14 @@ public class EmployeeService {
 
     private final SkillRepository skillRepository;
 
+    private final ResourceAllocationRepository resourceAllocationRepository;
+
     private final PasswordEncoder passwordEncoder;
 
     public EmployeeResponse createEmployee(CreateEmployeeRequest request) {
 
         if (userRepository.findByEmail(request.email())
                 .isPresent()) {
-
             throw new BusinessValidationException("Email already exists");
         }
 
@@ -60,7 +64,6 @@ public class EmployeeService {
         Employee manager = null;
 
         if (request.managerId() != null) {
-
             manager = employeeRepository.findById(request.managerId())
                     .orElseThrow(() -> new ResourceNotFoundException("Manager not found"));
         }
@@ -123,18 +126,26 @@ public class EmployeeService {
         Employee manager = null;
 
         if (request.managerId() != null) {
-
             manager = employeeRepository.findById(request.managerId())
                     .orElseThrow(() -> new ResourceNotFoundException("Manager not found"));
         }
 
         if (request.managerId() != null && request.managerId()
                 .equals(employeeId)) {
-
             throw new BusinessValidationException("Employee cannot be assigned as their own manager");
         }
 
         Set<Skill> skills = loadSkills(request.skillIds());
+
+        Set<Long> requestedSkillIds = skills.stream()
+                .map(Skill::getId)
+                .collect(Collectors.toSet());
+
+        for (Skill existingSkill : employee.getSkills()) {
+            if (!requestedSkillIds.contains(existingSkill.getId())) {
+                validateSkillRemoval(employee, existingSkill);
+            }
+        }
 
         employee.setFirstName(request.firstName());
         employee.setLastName(request.lastName());
@@ -172,5 +183,20 @@ public class EmployeeService {
                 .stream()
                 .map(EmployeeMapper::toSummaryResponse)
                 .toList();
+    }
+
+    private void validateSkillRemoval(Employee employee, Skill skill) {
+
+        boolean hasOpenEndedAllocation =
+                resourceAllocationRepository.existsByEmployeeIdAndSkillIdAndEndDateIsNull(employee.getId(),
+                        skill.getId());
+        boolean hasCurrentOrFutureAllocation =
+                resourceAllocationRepository.existsByEmployeeIdAndSkillIdAndEndDateGreaterThanEqual(employee.getId(),
+                        skill.getId(), LocalDate.now());
+
+        if (hasOpenEndedAllocation || hasCurrentOrFutureAllocation) {
+            throw new BusinessValidationException("Skill cannot be removed because active or future allocations " +
+                    "exist" + " for this skill");
+        }
     }
 }
