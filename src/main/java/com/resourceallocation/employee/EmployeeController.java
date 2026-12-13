@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -20,6 +21,7 @@ public class EmployeeController {
 
     private final EmployeeService employeeService;
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public EmployeeResponse createEmployee(@Valid @RequestBody CreateEmployeeRequest request) {
@@ -40,11 +42,12 @@ public class EmployeeController {
     }
 
     @GetMapping("/summary")
-    public List<EmployeeSummaryResponse> getEmployeeSummaries() {
+    public List<EmployeeSummaryResponse> getEmployeeSummaries(@RequestParam(defaultValue = "false") boolean managerOrAdminOnly) {
 
-        return employeeService.getEmployeeSummaries();
+        return employeeService.getEmployeeSummaries(managerOrAdminOnly);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{employeeId}")
     public EmployeeResponse updateEmployee(@PathVariable Long employeeId,
                                            @Valid @RequestBody UpdateEmployeeRequest request) {

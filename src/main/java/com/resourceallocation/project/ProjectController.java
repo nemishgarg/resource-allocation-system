@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -17,6 +18,7 @@ public class ProjectController {
 
     private final ProjectService projectService;
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ProjectDetailResponse createProject(@Valid @RequestBody CreateProjectRequest request) {
@@ -42,6 +44,7 @@ public class ProjectController {
         return projectService.getProjectSummaries();
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @PutMapping("/{projectId}")
     public ProjectDetailResponse updateProject(@PathVariable Long projectId,
                                                @Valid @RequestBody UpdateProjectRequest request) {

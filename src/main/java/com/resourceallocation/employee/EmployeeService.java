@@ -177,7 +177,15 @@ public class EmployeeService {
     }
 
     @Transactional(readOnly = true)
-    public List<EmployeeSummaryResponse> getEmployeeSummaries() {
+    public List<EmployeeSummaryResponse> getEmployeeSummaries(boolean managerOrAdminOnly) {
+
+        if (managerOrAdminOnly) {
+
+            return employeeRepository.findEligibleProjectOwners(EmploymentStatus.ACTIVE, List.of("MANAGER", "ADMIN"))
+                    .stream()
+                    .map(EmployeeMapper::toSummaryResponse)
+                    .toList();
+        }
 
         return employeeRepository.findAll()
                 .stream()

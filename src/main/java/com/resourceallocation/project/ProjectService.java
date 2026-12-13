@@ -9,12 +9,14 @@ import com.resourceallocation.employee.EmployeeRepository;
 import com.resourceallocation.exception.BusinessValidationException;
 import com.resourceallocation.exception.ResourceNotFoundException;
 import com.resourceallocation.project.dto.*;
+import com.resourceallocation.role.Role;
 import com.resourceallocation.security.CurrentUserService;
 import com.resourceallocation.skill.Skill;
 import com.resourceallocation.skill.SkillRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -100,6 +102,7 @@ public class ProjectService {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
 
+        validateProjectOwnership(project);
         validateProjectDates(request.startDate(), request.targetEndDate());
         validateProjectDateChange(project, request.startDate(), request.targetEndDate());
         validateDuplicateSkills(request.requirements());
@@ -136,8 +139,19 @@ public class ProjectService {
         Employee owner = employeeRepository.findById(ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project owner not found"));
 
-        if (owner.getEmploymentStatus() != EmploymentStatus.ACTIVE) {
+        if (owner.getEmploymentStatus() != EmploymentStatus.ACTIVE || !Boolean.TRUE.equals(owner.getUser()
+                .getIsActive())) {
             throw new BusinessValidationException("Only active employees can be assigned as project owners");
+        }
+
+        boolean eligibleOwner = owner.getUser()
+                .getRoles()
+                .stream()
+                .map(Role::getName)
+                .anyMatch(role -> "MANAGER".equals(role) || "ADMIN".equals(role));
+
+        if (!eligibleOwner) {
+            throw new BusinessValidationException("Project owner must have MANAGER or ADMIN role");
         }
 
         return owner;
@@ -213,5 +227,21 @@ public class ProjectService {
         Long sequence = projectRepository.getNextProjectCodeSequence();
 
         return String.format("PRJ%03d", sequence);
+    }
+
+    private void validateProjectOwnership(Project project) {
+
+        if (currentUserService.hasRole("ADMIN")) {
+            return;
+        }
+
+        Long currentEmployeeId = currentUserService.getCurrentEmployee()
+                .getId();
+
+        if (!project.getOwner()
+                .getId()
+                .equals(currentEmployeeId)) {
+            throw new AccessDeniedException("You can only modify projects you own");
+        }
     }
 }

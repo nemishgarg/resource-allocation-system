@@ -8,9 +8,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/allocations")
@@ -19,6 +18,7 @@ public class AllocationController {
 
     private final AllocationService allocationService;
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public AllocationResponse createAllocation(@Valid @RequestBody CreateAllocationRequest request) {
@@ -26,36 +26,49 @@ public class AllocationController {
         return allocationService.createAllocation(request);
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @GetMapping("/{allocationId}")
     public AllocationResponse getAllocationById(@PathVariable Long allocationId) {
 
         return allocationService.getAllocationById(allocationId);
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @GetMapping
     public Page<AllocationResponse> getAllocations(Pageable pageable) {
 
         return allocationService.getAllocations(pageable);
     }
 
+    @GetMapping("/me")
+    public Page<AllocationResponse> getMyAllocations(Pageable pageable) {
+
+        return allocationService.getMyAllocations(pageable);
+    }
+
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @GetMapping("/employee/{employeeId}")
     public Page<AllocationResponse> getEmployeeAllocations(@PathVariable Long employeeId, Pageable pageable) {
 
         return allocationService.getEmployeeAllocations(employeeId, pageable);
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @GetMapping("/project/{projectId}")
     public Page<AllocationResponse> getProjectAllocations(@PathVariable Long projectId, Pageable pageable) {
 
         return allocationService.getProjectAllocations(projectId, pageable);
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @PutMapping("/{allocationId}")
-    public AllocationResponse updateAllocation(@PathVariable Long allocationId, @Valid @RequestBody UpdateAllocationRequest request) {
+    public AllocationResponse updateAllocation(@PathVariable Long allocationId,
+                                               @Valid @RequestBody UpdateAllocationRequest request) {
 
         return allocationService.updateAllocation(allocationId, request);
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @DeleteMapping("/{allocationId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteAllocation(@PathVariable Long allocationId) {

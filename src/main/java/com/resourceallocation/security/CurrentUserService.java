@@ -36,4 +36,18 @@ public class CurrentUserService {
         return employeeRepository.findByUserId(getCurrentUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("Current employee not found"));
     }
+
+    public boolean hasRole(String role) {
+
+        Authentication authentication = SecurityContextHolder.getContext()
+                .getAuthentication();
+
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return false;
+        }
+
+        return authentication.getAuthorities()
+                .stream()
+                .anyMatch(authority -> ("ROLE_" + role).equals(authority.getAuthority()));
+    }
 }

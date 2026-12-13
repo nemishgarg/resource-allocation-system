@@ -18,6 +18,7 @@ import com.resourceallocation.skill.SkillRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +46,7 @@ public class AllocationService {
 
         Employee employee = getEmployee(request.employeeId());
         Project project = getProject(request.projectId());
+        validateAllocationOwnership(project);
         Skill skill = getSkill(request.skillId());
 
         validateEmployee(employee);
@@ -77,6 +79,7 @@ public class AllocationService {
 
         ResourceAllocation allocation = allocationRepository.findById(allocationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Allocation not found"));
+        validateAllocationOwnership(allocation.getProject());
 
         Skill skill = getSkill(request.skillId());
 
@@ -119,6 +122,16 @@ public class AllocationService {
     }
 
     @Transactional(readOnly = true)
+    public Page<AllocationResponse> getMyAllocations(Pageable pageable) {
+
+        Long employeeId = currentUserService.getCurrentEmployee()
+                .getId();
+
+        return allocationRepository.findByEmployeeId(employeeId, pageable)
+                .map(AllocationMapper::toResponse);
+    }
+
+    @Transactional(readOnly = true)
     public Page<AllocationResponse> getEmployeeAllocations(Long employeeId, Pageable pageable) {
 
         return allocationRepository.findByEmployeeId(employeeId, pageable)
@@ -136,6 +149,7 @@ public class AllocationService {
 
         ResourceAllocation allocation = allocationRepository.findById(allocationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Allocation not found"));
+        validateAllocationOwnership(allocation.getProject());
 
         allocationRepository.delete(allocation);
     }
@@ -223,8 +237,7 @@ public class AllocationService {
 
         for (ResourceAllocation allocation : allocations) {
             if (isOverlapping(startDate, endDate, allocation.getStartDate(), allocation.getEndDate())) {
-                throw new BusinessValidationException("Overlapping allocation already exists for the same employee, " +
-                        "project and skill");
+                throw new BusinessValidationException("Overlapping allocation already exists for the same employee, " + "project and skill");
             }
         }
     }
@@ -260,5 +273,21 @@ public class AllocationService {
         LocalDate effectiveEnd2 = end2 == null ? LocalDate.MAX : end2;
 
         return !start1.isAfter(effectiveEnd2) && !start2.isAfter(effectiveEnd1);
+    }
+
+    private void validateAllocationOwnership(Project project) {
+
+        if (currentUserService.hasRole("ADMIN")) {
+            return;
+        }
+
+        Long currentEmployeeId = currentUserService.getCurrentEmployee()
+                .getId();
+
+        if (!project.getOwner()
+                .getId()
+                .equals(currentEmployeeId)) {
+            throw new AccessDeniedException("You can only manage allocations for projects you own");
+        }
     }
 }
