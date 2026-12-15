@@ -6,6 +6,7 @@ import com.resourceallocation.auth.dto.LoginRequest;
 import com.resourceallocation.security.config.JwtProperties;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +21,9 @@ public class AuthenticationController {
 
     private final JwtProperties jwtProperties;
 
+    @Value("${app.cookie.secure}")
+    private boolean secureCookie;
+
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
 
@@ -27,7 +31,7 @@ public class AuthenticationController {
 
         ResponseCookie refreshTokenCookie = ResponseCookie.from("refreshToken", result.refreshToken())
                 .httpOnly(true)
-                .secure(true)
+                .secure(secureCookie)
                 .sameSite("Strict")
                 .path("/")
                 .maxAge(jwtProperties.getRefreshTokenExpirationMs() / 1000)
@@ -59,7 +63,7 @@ public class AuthenticationController {
 
         ResponseCookie deleteCookie = ResponseCookie.from("refreshToken", "")
                 .httpOnly(true)
-                .secure(true)
+                .secure(secureCookie)
                 .sameSite("Strict")
                 .path("/")
                 .maxAge(0)

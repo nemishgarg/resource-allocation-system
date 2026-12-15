@@ -31,3 +31,7 @@ jwt:
 
   # 7 days
   refresh-token-expiration-ms: 604800000
+
+app:
+  cookie:
+    secure: true

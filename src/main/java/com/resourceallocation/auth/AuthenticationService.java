@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -23,6 +24,7 @@ import java.util.List;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class AuthenticationService {
 
     private final AuthenticationManager authenticationManager;
@@ -39,7 +41,8 @@ public class AuthenticationService {
 
     public AuthenticationResult login(LoginRequest request) {
 
-        authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(request.email(), request.password()));
+        authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(request.email(),
+                request.password()));
 
         User user = userRepository.findByEmail(request.email())
                 .orElseThrow();
@@ -76,10 +79,10 @@ public class AuthenticationService {
         refreshTokenRepository.save(entity);
     }
 
+    @Transactional(readOnly = true)
     public AuthResponse refreshToken(String refreshToken) {
 
         if (jwtService.isTokenExpired(refreshToken)) {
-
             throw new InvalidRefreshTokenException("Invalid or expired refresh token");
         }
 
@@ -89,7 +92,6 @@ public class AuthenticationService {
                 .orElseThrow(() -> new InvalidRefreshTokenException("Invalid or expired refresh token"));
 
         if (Boolean.TRUE.equals(storedToken.getIsRevoked())) {
-
             throw new InvalidRefreshTokenException("Invalid or expired refresh token");
         }
 
