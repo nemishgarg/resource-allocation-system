@@ -2,7 +2,9 @@ package com.resourceallocation.auth;
 
 import com.resourceallocation.auth.dto.AuthResponse;
 import com.resourceallocation.auth.dto.AuthenticationResult;
+import com.resourceallocation.auth.dto.CurrentUserResponse;
 import com.resourceallocation.auth.dto.LoginRequest;
+import com.resourceallocation.security.CurrentUserService;
 import com.resourceallocation.security.config.JwtProperties;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -10,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -18,6 +21,8 @@ import org.springframework.web.bind.annotation.*;
 public class AuthenticationController {
 
     private final AuthenticationService authenticationService;
+
+    private final CurrentUserService currentUserService;
 
     private final JwtProperties jwtProperties;
 
@@ -72,5 +77,11 @@ public class AuthenticationController {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, deleteCookie.toString())
                 .build();
+    }
+
+    @GetMapping("/me")
+    @PreAuthorize("isAuthenticated()")
+    public CurrentUserResponse getCurrentUserProfile() {
+        return currentUserService.getCurrentUserProfile();
     }
 }

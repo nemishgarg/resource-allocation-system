@@ -14,6 +14,8 @@ public record ProjectListResponse(
 
         String name,
 
+        Long ownerId,
+
         String ownerName,
 
         ProjectStatus status,

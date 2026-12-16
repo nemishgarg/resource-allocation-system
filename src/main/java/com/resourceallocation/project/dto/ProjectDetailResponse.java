@@ -17,6 +17,8 @@ public record ProjectDetailResponse(
 
         String description,
 
+        Long ownerId,
+
         String ownerName,
 
         ProjectStatus status,

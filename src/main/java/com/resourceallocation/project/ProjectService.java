@@ -103,10 +103,10 @@ public class ProjectService {
                 .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
 
         validateProjectOwnership(project);
+        validateStatusRules(project, request);
         validateProjectDates(request.startDate(), request.targetEndDate());
         validateProjectDateChange(project, request.startDate(), request.targetEndDate());
         validateDuplicateSkills(request.requirements());
-        validateStatusRules(project, request);
 
         Employee owner = getProjectOwner(request.ownerId());
 
@@ -126,6 +126,7 @@ public class ProjectService {
         projectRepository.save(project);
 
         projectRequirementRepository.deleteAll(projectRequirementRepository.findByProjectId(projectId));
+        projectRequirementRepository.flush();
 
         createProjectRequirements(project, request.requirements());
 
@@ -194,13 +195,22 @@ public class ProjectService {
 
     private void validateStatusRules(Project project, UpdateProjectRequest request) {
 
-        if ((project.getStatus() == ProjectStatus.COMPLETED || project.getStatus() == ProjectStatus.CANCELLED) && project.getStatus() != request.status()) {
-            throw new BusinessValidationException("Completed or cancelled projects cannot be reopened");
+        ProjectStatus currentStatus = project.getStatus();
+
+        // Terminal projects are permanently read-only.
+        if (currentStatus == ProjectStatus.COMPLETED
+                || currentStatus == ProjectStatus.CANCELLED) {
+            throw new BusinessValidationException(
+                    "Completed or cancelled projects cannot be modified"
+            );
         }
 
-        if (project.getStatus() == ProjectStatus.ACTIVE && !project.getStartDate()
-                .equals(request.startDate())) {
-            throw new BusinessValidationException("Project start date cannot be changed once the project is active");
+        // Once a project is active, its start date cannot change.
+        if (currentStatus == ProjectStatus.ACTIVE
+                && !project.getStartDate().equals(request.startDate())) {
+            throw new BusinessValidationException(
+                    "Project start date cannot be changed once the project is active"
+            );
         }
     }
 
