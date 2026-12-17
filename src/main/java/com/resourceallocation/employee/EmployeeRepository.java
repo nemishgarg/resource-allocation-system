@@ -27,10 +27,11 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
             JOIN e.user u
             JOIN u.roles r
             WHERE e.employmentStatus = :status
-            AND u.isActive = true
-            AND r.name IN :roles
+              AND r.name IN :roles
             ORDER BY e.firstName, e.lastName
             """)
     List<Employee> findEligibleProjectOwners(@Param("status") EmploymentStatus status,
                                              @Param("roles") Collection<String> roles);
+
+    List<Employee> findByEmploymentStatusOrderByFirstNameAscLastNameAsc(EmploymentStatus employmentStatus);
 }

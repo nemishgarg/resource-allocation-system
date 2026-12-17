@@ -140,8 +140,7 @@ public class ProjectService {
         Employee owner = employeeRepository.findById(ownerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Project owner not found"));
 
-        if (owner.getEmploymentStatus() != EmploymentStatus.ACTIVE || !Boolean.TRUE.equals(owner.getUser()
-                .getIsActive())) {
+        if (owner.getEmploymentStatus() != EmploymentStatus.ACTIVE) {
             throw new BusinessValidationException("Only active employees can be assigned as project owners");
         }
 

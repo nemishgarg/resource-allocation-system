@@ -1,9 +1,6 @@
 package com.resourceallocation.employee;
 
-import com.resourceallocation.employee.dto.CreateEmployeeRequest;
-import com.resourceallocation.employee.dto.EmployeeResponse;
-import com.resourceallocation.employee.dto.EmployeeSummaryResponse;
-import com.resourceallocation.employee.dto.UpdateEmployeeRequest;
+import com.resourceallocation.employee.dto.*;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -37,7 +34,6 @@ public class EmployeeController {
 
     @GetMapping
     public Page<EmployeeResponse> getEmployees(Pageable pageable) {
-
         return employeeService.getEmployees(pageable);
     }
 
@@ -53,5 +49,19 @@ public class EmployeeController {
                                            @Valid @RequestBody UpdateEmployeeRequest request) {
 
         return employeeService.updateEmployee(employeeId, request);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PutMapping("/{employeeId}/roles")
+    public EmployeeRolesResponse updateEmployeeRoles(@PathVariable Long employeeId,
+                                                     @Valid @RequestBody UpdateEmployeeRolesRequest request) {
+
+        return employeeService.updateEmployeeRoles(employeeId, request);
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/{employeeId}/roles")
+    public EmployeeRolesResponse getEmployeeRoles(@PathVariable Long employeeId) {
+        return employeeService.getEmployeeRoles(employeeId);
     }
 }

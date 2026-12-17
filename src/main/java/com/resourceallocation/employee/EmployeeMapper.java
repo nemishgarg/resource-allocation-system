@@ -1,8 +1,9 @@
 package com.resourceallocation.employee;
 
+import com.resourceallocation.designation.dto.DesignationResponse;
 import com.resourceallocation.employee.dto.EmployeeResponse;
 import com.resourceallocation.employee.dto.EmployeeSummaryResponse;
-import com.resourceallocation.skill.Skill;
+import com.resourceallocation.skill.dto.SkillResponse;
 
 import java.util.List;
 
@@ -13,17 +14,25 @@ public final class EmployeeMapper {
 
     public static EmployeeResponse toResponse(Employee employee) {
 
-        String managerName = null;
+        EmployeeSummaryResponse manager = null;
 
         if (employee.getManager() != null) {
-            managerName = employee.getManager()
-                    .getFirstName() + " " + employee.getManager()
-                    .getLastName();
+            manager = toSummaryResponse(employee.getManager());
         }
 
-        List<String> skills = employee.getSkills()
+        DesignationResponse designation = new DesignationResponse(
+                employee.getDesignation()
+                        .getId(),
+                employee.getDesignation()
+                        .getName()
+        );
+
+        List<SkillResponse> skills = employee.getSkills()
                 .stream()
-                .map(Skill::getName)
+                .map(skill -> new SkillResponse(
+                        skill.getId(),
+                        skill.getName()
+                ))
                 .toList();
 
         return EmployeeResponse.builder()
@@ -33,9 +42,8 @@ public final class EmployeeMapper {
                 .lastName(employee.getLastName())
                 .email(employee.getUser()
                         .getEmail())
-                .designationName(employee.getDesignation()
-                        .getName())
-                .managerName(managerName)
+                .designation(designation)
+                .manager(manager)
                 .skills(skills)
                 .employmentStatus(employee.getEmploymentStatus())
                 .joinDate(employee.getJoinDate())
@@ -43,8 +51,10 @@ public final class EmployeeMapper {
     }
 
     public static EmployeeSummaryResponse toSummaryResponse(Employee employee) {
-
-        return new EmployeeSummaryResponse(employee.getId(), employee.getEmployeeCode(),
-                employee.getFirstName() + " " + employee.getLastName());
+        return new EmployeeSummaryResponse(
+                employee.getId(),
+                employee.getEmployeeCode(),
+                employee.getFirstName() + " " + employee.getLastName()
+        );
     }
 }

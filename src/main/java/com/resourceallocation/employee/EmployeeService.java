@@ -2,16 +2,16 @@ package com.resourceallocation.employee;
 
 import com.resourceallocation.allocation.ResourceAllocationRepository;
 import com.resourceallocation.common.enums.EmploymentStatus;
+import com.resourceallocation.common.enums.ProjectStatus;
 import com.resourceallocation.designation.Designation;
 import com.resourceallocation.designation.DesignationRepository;
-import com.resourceallocation.employee.dto.CreateEmployeeRequest;
-import com.resourceallocation.employee.dto.EmployeeResponse;
-import com.resourceallocation.employee.dto.EmployeeSummaryResponse;
-import com.resourceallocation.employee.dto.UpdateEmployeeRequest;
+import com.resourceallocation.employee.dto.*;
 import com.resourceallocation.exception.BusinessValidationException;
 import com.resourceallocation.exception.ResourceNotFoundException;
+import com.resourceallocation.project.ProjectRepository;
 import com.resourceallocation.role.Role;
 import com.resourceallocation.role.RoleRepository;
+import com.resourceallocation.security.CurrentUserService;
 import com.resourceallocation.skill.Skill;
 import com.resourceallocation.skill.SkillRepository;
 import com.resourceallocation.user.User;
@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -34,21 +35,20 @@ import java.util.stream.Collectors;
 public class EmployeeService {
 
     private static final String DEFAULT_PASSWORD = "Welcome@123";
-
     private static final String EMPLOYEE_ROLE = "EMPLOYEE";
+    private static final String MANAGER_ROLE = "MANAGER";
+    private static final String ADMIN_ROLE = "ADMIN";
+    private static final Set<String> ALLOWED_ROLES = Set.of(EMPLOYEE_ROLE, MANAGER_ROLE, ADMIN_ROLE);
+    private static final Set<ProjectStatus> OPEN_PROJECT_STATUSES = Set.of(ProjectStatus.PLANNED, ProjectStatus.ACTIVE);
 
     private final EmployeeRepository employeeRepository;
-
     private final UserRepository userRepository;
-
     private final RoleRepository roleRepository;
-
     private final DesignationRepository designationRepository;
-
     private final SkillRepository skillRepository;
-
     private final ResourceAllocationRepository resourceAllocationRepository;
-
+    private final ProjectRepository projectRepository;
+    private final CurrentUserService currentUserService;
     private final PasswordEncoder passwordEncoder;
 
     public EmployeeResponse createEmployee(CreateEmployeeRequest request) {
@@ -61,12 +61,7 @@ public class EmployeeService {
         Designation designation = designationRepository.findById(request.designationId())
                 .orElseThrow(() -> new ResourceNotFoundException("Designation not found"));
 
-        Employee manager = null;
-
-        if (request.managerId() != null) {
-            manager = employeeRepository.findById(request.managerId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Manager not found"));
-        }
+        Employee manager = getEligibleReportingManager(request.managerId());
 
         Set<Skill> skills = loadSkills(request.skillIds());
 
@@ -74,7 +69,6 @@ public class EmployeeService {
                 .orElseThrow(() -> new ResourceNotFoundException("Employee role not found"));
 
         User user = new User();
-
         user.setEmail(request.email());
         user.setPasswordHash(passwordEncoder.encode(DEFAULT_PASSWORD));
         user.setIsActive(true);
@@ -83,7 +77,6 @@ public class EmployeeService {
         user = userRepository.save(user);
 
         Employee employee = new Employee();
-
         employee.setEmployeeCode(generateEmployeeCode());
         employee.setFirstName(request.firstName());
         employee.setLastName(request.lastName());
@@ -123,17 +116,12 @@ public class EmployeeService {
         Designation designation = designationRepository.findById(request.designationId())
                 .orElseThrow(() -> new ResourceNotFoundException("Designation not found"));
 
-        Employee manager = null;
-
-        if (request.managerId() != null) {
-            manager = employeeRepository.findById(request.managerId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Manager not found"));
-        }
-
         if (request.managerId() != null && request.managerId()
                 .equals(employeeId)) {
             throw new BusinessValidationException("Employee cannot be assigned as their own manager");
         }
+
+        Employee manager = getEligibleReportingManager(request.managerId());
 
         Set<Skill> skills = loadSkills(request.skillIds());
 
@@ -158,11 +146,127 @@ public class EmployeeService {
         return EmployeeMapper.toResponse(employee);
     }
 
+    @Transactional(readOnly = true)
+    public List<EmployeeSummaryResponse> getEmployeeSummaries(boolean managerOrAdminOnly) {
+
+        List<Employee> employees;
+
+        if (managerOrAdminOnly) {
+            employees = employeeRepository.findEligibleProjectOwners(EmploymentStatus.ACTIVE, List.of(MANAGER_ROLE,
+                    ADMIN_ROLE));
+        } else {
+            employees =
+                    employeeRepository.findByEmploymentStatusOrderByFirstNameAscLastNameAsc(EmploymentStatus.ACTIVE);
+        }
+
+        return employees.stream()
+                .map(EmployeeMapper::toSummaryResponse)
+                .toList();
+    }
+
+    public EmployeeRolesResponse updateEmployeeRoles(Long employeeId, UpdateEmployeeRolesRequest request) {
+
+        // Shared lock: serialize all ADMIN membership changes.
+        roleRepository.findByNameForUpdate(ADMIN_ROLE)
+                .orElseThrow(() -> new ResourceNotFoundException("ADMIN role not found"));
+
+        Employee employee = employeeRepository.findById(employeeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+
+        User user = userRepository.findByIdWithRoles(employee.getUser()
+                        .getId())
+                .orElseThrow(() -> new ResourceNotFoundException("User account not found"));
+
+        Set<String> requestedRoles = request.roles();
+
+        if (!requestedRoles.contains(EMPLOYEE_ROLE)) {
+            throw new BusinessValidationException("EMPLOYEE role is mandatory");
+        }
+
+        if (!ALLOWED_ROLES.containsAll(requestedRoles)) {
+            throw new BusinessValidationException("One or more requested roles are invalid");
+        }
+
+        Set<String> existingRoles = user.getRoles()
+                .stream()
+                .map(Role::getName)
+                .collect(Collectors.toSet());
+
+        boolean removingAdmin = existingRoles.contains(ADMIN_ROLE) && !requestedRoles.contains(ADMIN_ROLE);
+
+        boolean removingManagementEligibility =
+                (existingRoles.contains(MANAGER_ROLE) || existingRoles.contains(ADMIN_ROLE)) && !requestedRoles.contains(MANAGER_ROLE) && !requestedRoles.contains(ADMIN_ROLE);
+
+        if (employee.getEmploymentStatus() != EmploymentStatus.ACTIVE && (requestedRoles.contains(MANAGER_ROLE) || requestedRoles.contains(ADMIN_ROLE))) {
+            throw new BusinessValidationException("Inactive employees cannot receive elevated roles");
+        }
+
+        if (removingAdmin) {
+            if (userRepository.countActiveAdmins() <= 1) {
+                throw new BusinessValidationException("Cannot remove ADMIN access. At least one active administrator "
+                        + "must remain");
+            }
+
+            boolean selfDemotion = user.getId()
+                    .equals(currentUserService.getCurrentUserId());
+
+            if (selfDemotion && !Boolean.TRUE.equals(request.confirmSelfDemotion())) {
+                throw new BusinessValidationException("Explicit confirmation is required to remove your own ADMIN " + "access");
+            }
+        }
+
+        if (removingManagementEligibility && projectRepository.existsByOwnerIdAndStatusIn(employeeId,
+                OPEN_PROJECT_STATUSES)) {
+            throw new BusinessValidationException("Employee owns planned or active projects. Transfer project " +
+                    "ownership before removing management roles");
+        }
+
+        Set<Role> roles = new HashSet<>();
+
+        for (String roleName : requestedRoles) {
+            Role role = roleRepository.findByName(roleName)
+                    .orElseThrow(() -> new ResourceNotFoundException("Role not found: " + roleName));
+
+            roles.add(role);
+        }
+
+        user.setRoles(roles);
+        userRepository.save(user);
+
+        return new EmployeeRolesResponse(employeeId, Set.copyOf(requestedRoles));
+    }
+
+    private Employee getEligibleReportingManager(Long managerId) {
+
+        if (managerId == null) {
+            return null;
+        }
+
+        Employee manager = employeeRepository.findById(managerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Manager not found"));
+
+        if (manager.getEmploymentStatus() != EmploymentStatus.ACTIVE) {
+            throw new BusinessValidationException("Only active employees can be reporting managers");
+        }
+
+        return manager;
+    }
+
     private Set<Skill> loadSkills(List<Long> skillIds) {
 
-        List<Skill> skills = skillRepository.findAllById(skillIds);
+        if (skillIds == null) {
+            throw new BusinessValidationException("Skill IDs must be provided");
+        }
 
-        if (skills.size() != skillIds.size()) {
+        Set<Long> uniqueSkillIds = new HashSet<>(skillIds);
+
+        if (uniqueSkillIds.size() != skillIds.size()) {
+            throw new BusinessValidationException("Duplicate employee skills are not allowed");
+        }
+
+        List<Skill> skills = skillRepository.findAllById(uniqueSkillIds);
+
+        if (skills.size() != uniqueSkillIds.size()) {
             throw new ResourceNotFoundException("One or more skills not found");
         }
 
@@ -176,28 +280,12 @@ public class EmployeeService {
         return String.format("EMP%03d", sequenceValue);
     }
 
-    @Transactional(readOnly = true)
-    public List<EmployeeSummaryResponse> getEmployeeSummaries(boolean managerOrAdminOnly) {
-
-        if (managerOrAdminOnly) {
-
-            return employeeRepository.findEligibleProjectOwners(EmploymentStatus.ACTIVE, List.of("MANAGER", "ADMIN"))
-                    .stream()
-                    .map(EmployeeMapper::toSummaryResponse)
-                    .toList();
-        }
-
-        return employeeRepository.findAll()
-                .stream()
-                .map(EmployeeMapper::toSummaryResponse)
-                .toList();
-    }
-
     private void validateSkillRemoval(Employee employee, Skill skill) {
 
         boolean hasOpenEndedAllocation =
                 resourceAllocationRepository.existsByEmployeeIdAndSkillIdAndEndDateIsNull(employee.getId(),
                         skill.getId());
+
         boolean hasCurrentOrFutureAllocation =
                 resourceAllocationRepository.existsByEmployeeIdAndSkillIdAndEndDateGreaterThanEqual(employee.getId(),
                         skill.getId(), LocalDate.now());
@@ -206,5 +294,22 @@ public class EmployeeService {
             throw new BusinessValidationException("Skill cannot be removed because active or future allocations " +
                     "exist" + " for this skill");
         }
+    }
+
+    @Transactional(readOnly = true)
+    public EmployeeRolesResponse getEmployeeRoles(Long employeeId) {
+        Employee employee = employeeRepository.findById(employeeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+
+        User user = userRepository.findByIdWithRoles(employee.getUser()
+                        .getId())
+                .orElseThrow(() -> new ResourceNotFoundException("User account not found"));
+
+        Set<String> roles = user.getRoles()
+                .stream()
+                .map(Role::getName)
+                .collect(Collectors.toSet());
+
+        return new EmployeeRolesResponse(employeeId, roles);
     }
 }

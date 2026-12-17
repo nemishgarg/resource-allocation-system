@@ -1,6 +1,8 @@
 package com.resourceallocation.employee.dto;
 
 import com.resourceallocation.common.enums.EmploymentStatus;
+import com.resourceallocation.designation.dto.DesignationResponse;
+import com.resourceallocation.skill.dto.SkillResponse;
 import lombok.Builder;
 
 import java.time.LocalDate;
@@ -19,11 +21,11 @@ public record EmployeeResponse(
 
         String email,
 
-        String designationName,
+        DesignationResponse designation,
 
-        String managerName,
+        EmployeeSummaryResponse manager,
 
-        List<String> skills,
+        List<SkillResponse> skills,
 
         EmploymentStatus employmentStatus,
 
