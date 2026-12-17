@@ -91,13 +91,20 @@ public class AuthenticationService {
         RefreshToken storedToken = refreshTokenRepository.findByTokenHash(tokenHash)
                 .orElseThrow(() -> new InvalidRefreshTokenException("Invalid or expired refresh token"));
 
-        if (Boolean.TRUE.equals(storedToken.getIsRevoked())) {
+        if (Boolean.TRUE.equals(storedToken.getIsRevoked()) || !storedToken.getExpiresAt()
+                .isAfter(LocalDateTime.now())) {
+
             throw new InvalidRefreshTokenException("Invalid or expired refresh token");
         }
 
         User user = storedToken.getUser();
 
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            throw new InvalidRefreshTokenException("Invalid or expired refresh token");
+        }
+
         UserPrincipal principal = UserPrincipalMapper.toPrincipal(user);
+
         String accessToken = jwtService.generateAccessToken(principal);
 
         List<String> roles = user.getRoles()

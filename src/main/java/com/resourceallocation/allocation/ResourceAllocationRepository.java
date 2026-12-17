@@ -31,4 +31,8 @@ public interface ResourceAllocationRepository extends JpaRepository<ResourceAllo
     boolean existsByEmployeeIdAndSkillIdAndEndDateIsNull(Long employeeId, Long skillId);
 
     boolean existsByEmployeeIdAndSkillIdAndEndDateGreaterThanEqual(Long employeeId, Long skillId, LocalDate date);
+
+    boolean existsByEmployeeIdAndEndDateIsNullOrEmployeeIdAndEndDateGreaterThanEqual(Long employeeIdForOpenEnded,
+                                                                                     Long employeeIdForFinite,
+                                                                                     LocalDate date);
 }

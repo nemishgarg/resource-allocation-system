@@ -1,6 +1,7 @@
 package com.resourceallocation.employee;
 
 import com.resourceallocation.allocation.ResourceAllocationRepository;
+import com.resourceallocation.auth.RefreshTokenRepository;
 import com.resourceallocation.common.enums.EmploymentStatus;
 import com.resourceallocation.common.enums.ProjectStatus;
 import com.resourceallocation.designation.Designation;
@@ -48,6 +49,7 @@ public class EmployeeService {
     private final SkillRepository skillRepository;
     private final ResourceAllocationRepository resourceAllocationRepository;
     private final ProjectRepository projectRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final CurrentUserService currentUserService;
     private final PasswordEncoder passwordEncoder;
 
@@ -311,5 +313,57 @@ public class EmployeeService {
                 .collect(Collectors.toSet());
 
         return new EmployeeRolesResponse(employeeId, roles);
+    }
+
+    public void deactivateEmployee(Long employeeId) {
+
+        // Shared lock protects against concurrent ADMIN demotion/deactivation.
+        roleRepository.findByNameForUpdate(ADMIN_ROLE)
+                .orElseThrow(() -> new ResourceNotFoundException("ADMIN role not found"));
+
+        Employee employee = employeeRepository.findById(employeeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
+
+        if (employee.getEmploymentStatus() == EmploymentStatus.INACTIVE) {
+            throw new BusinessValidationException("Employee is already inactive");
+        }
+
+        User user = userRepository.findByIdWithRoles(employee.getUser()
+                        .getId())
+                .orElseThrow(() -> new ResourceNotFoundException("User account not found"));
+
+        // Prevent deactivating the last active administrator.
+        boolean isAdmin = user.getRoles()
+                .stream()
+                .map(Role::getName)
+                .anyMatch(ADMIN_ROLE::equals);
+
+        if (isAdmin && Boolean.TRUE.equals(user.getIsActive()) && userRepository.countActiveAdmins() <= 1) {
+            throw new BusinessValidationException("Cannot deactivate the last active administrator");
+        }
+
+        // An active project must retain an eligible owner.
+        if (projectRepository.existsByOwnerIdAndStatusIn(employeeId, OPEN_PROJECT_STATUSES)) {
+            throw new BusinessValidationException("Employee owns planned or active projects. Transfer project " +
+                    "ownership before deactivation");
+        }
+
+        // Preserve current and future allocation integrity.
+        boolean hasCurrentOrFutureAllocations =
+                resourceAllocationRepository.existsByEmployeeIdAndEndDateIsNullOrEmployeeIdAndEndDateGreaterThanEqual(employeeId, employeeId, LocalDate.now());
+
+        if (hasCurrentOrFutureAllocations) {
+            throw new BusinessValidationException("Employee has active or future allocations. End or remove these " + "allocations before deactivation");
+        }
+
+        // Update employment and account status together.
+        employee.setEmploymentStatus(EmploymentStatus.INACTIVE);
+        user.setIsActive(false);
+
+        employeeRepository.save(employee);
+        userRepository.save(user);
+
+        // Invalidate all existing refresh sessions.
+        refreshTokenRepository.revokeAllByUserId(user.getId());
     }
 }

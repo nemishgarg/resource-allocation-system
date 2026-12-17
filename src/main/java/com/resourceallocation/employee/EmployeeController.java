@@ -64,4 +64,11 @@ public class EmployeeController {
     public EmployeeRolesResponse getEmployeeRoles(@PathVariable Long employeeId) {
         return employeeService.getEmployeeRoles(employeeId);
     }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PatchMapping("/{employeeId}/deactivate")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deactivateEmployee(@PathVariable Long employeeId) {
+        employeeService.deactivateEmployee(employeeId);
+    }
 }
