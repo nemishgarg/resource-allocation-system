@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.Collection;
+import java.util.List;
 
 public interface ProjectRepository extends JpaRepository<Project, Long>, JpaSpecificationExecutor<Project> {
 
@@ -13,4 +14,10 @@ public interface ProjectRepository extends JpaRepository<Project, Long>, JpaSpec
 
     @Query(value = "SELECT nextval('project_code_seq')", nativeQuery = true)
     Long getNextProjectCodeSequence();
+
+    List<Project> findByStatusInOrderByNameAscIdAsc(Collection<ProjectStatus> statuses);
+
+    List<Project> findByOwnerIdAndStatusInOrderByNameAscIdAsc(Long ownerId, Collection<ProjectStatus> statuses);
+
+    List<Project> findAllByOrderByNameAscIdAsc();
 }

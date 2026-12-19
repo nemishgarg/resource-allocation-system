@@ -39,9 +39,9 @@ public class ProjectController {
     }
 
     @GetMapping("/summary")
-    public List<ProjectSummaryResponse> getProjectSummaries() {
+    public List<ProjectSummaryResponse> getProjectSummaries(@RequestParam(defaultValue = "false") boolean allocationEligible) {
 
-        return projectService.getProjectSummaries();
+        return projectService.getProjectSummaries(allocationEligible);
     }
 
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")

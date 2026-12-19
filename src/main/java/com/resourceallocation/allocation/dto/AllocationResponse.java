@@ -1,5 +1,8 @@
 package com.resourceallocation.allocation.dto;
 
+import com.resourceallocation.employee.dto.EmployeeSummaryResponse;
+import com.resourceallocation.project.dto.ProjectSummaryResponse;
+import com.resourceallocation.skill.dto.SkillResponse;
 import lombok.Builder;
 
 import java.time.LocalDate;
@@ -9,19 +12,19 @@ public record AllocationResponse(
 
         Long id,
 
-        String employeeName,
+        EmployeeSummaryResponse employee,
 
-        String employeeCode,
+        ProjectSummaryResponse project,
 
-        String projectName,
-
-        String skillName,
+        SkillResponse skill,
 
         Integer allocationPercentage,
 
         LocalDate startDate,
 
-        LocalDate endDate
+        LocalDate endDate,
+
+        boolean canEdit
 
 ) {
 }

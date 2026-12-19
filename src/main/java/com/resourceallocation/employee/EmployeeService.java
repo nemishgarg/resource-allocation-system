@@ -149,16 +149,22 @@ public class EmployeeService {
     }
 
     @Transactional(readOnly = true)
-    public List<EmployeeSummaryResponse> getEmployeeSummaries(boolean managerOrAdminOnly) {
+    public List<EmployeeSummaryResponse> getEmployeeSummaries(boolean managerOrAdminOnly, boolean includeInactive) {
 
         List<Employee> employees;
 
         if (managerOrAdminOnly) {
+            // Project-owner dropdown always requires ACTIVE employees
+            // with MANAGER or ADMIN roles.
             employees = employeeRepository.findEligibleProjectOwners(EmploymentStatus.ACTIVE, List.of(MANAGER_ROLE,
                     ADMIN_ROLE));
+        } else if (includeInactive) {
+            // Historical allocation filtering needs all employees.
+            employees = employeeRepository.findAllByOrderByFirstNameAscLastNameAscIdAsc();
         } else {
+            // Default: ACTIVE employees only.
             employees =
-                    employeeRepository.findByEmploymentStatusOrderByFirstNameAscLastNameAsc(EmploymentStatus.ACTIVE);
+                    employeeRepository.findByEmploymentStatusOrderByFirstNameAscLastNameAscIdAsc(EmploymentStatus.ACTIVE);
         }
 
         return employees.stream()

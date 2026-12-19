@@ -1,6 +1,7 @@
 package com.resourceallocation.allocation;
 
 import com.resourceallocation.allocation.dto.AllocationResponse;
+import com.resourceallocation.allocation.dto.AllocationStatusFilter;
 import com.resourceallocation.allocation.dto.CreateAllocationRequest;
 import com.resourceallocation.allocation.dto.UpdateAllocationRequest;
 import jakarta.validation.Valid;
@@ -35,9 +36,13 @@ public class AllocationController {
 
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
     @GetMapping
-    public Page<AllocationResponse> getAllocations(Pageable pageable) {
+    public Page<AllocationResponse> getAllocations(@RequestParam(required = false) Long employeeId,
+                                                   @RequestParam(required = false) Long projectId,
+                                                   @RequestParam(required = false) Long skillId,
+                                                   @RequestParam(required = false) AllocationStatusFilter status,
+                                                   Pageable pageable) {
 
-        return allocationService.getAllocations(pageable);
+        return allocationService.getAllocations(employeeId, projectId, skillId, status, pageable);
     }
 
     @GetMapping("/me")

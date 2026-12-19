@@ -38,9 +38,9 @@ public class EmployeeController {
     }
 
     @GetMapping("/summary")
-    public List<EmployeeSummaryResponse> getEmployeeSummaries(@RequestParam(defaultValue = "false") boolean managerOrAdminOnly) {
+    public List<EmployeeSummaryResponse> getEmployeeSummaries(@RequestParam(defaultValue = "false") boolean managerOrAdminOnly, @RequestParam(defaultValue = "false") boolean includeInactive) {
 
-        return employeeService.getEmployeeSummaries(managerOrAdminOnly);
+        return employeeService.getEmployeeSummaries(managerOrAdminOnly, includeInactive);
     }
 
     @PreAuthorize("hasRole('ADMIN')")

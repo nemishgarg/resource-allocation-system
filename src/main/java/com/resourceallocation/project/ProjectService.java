@@ -89,10 +89,29 @@ public class ProjectService {
     }
 
     @Transactional(readOnly = true)
-    public List<ProjectSummaryResponse> getProjectSummaries() {
+    public List<ProjectSummaryResponse> getProjectSummaries(boolean allocationEligible) {
 
-        return projectRepository.findAll()
-                .stream()
+        List<Project> projects;
+
+        if (!allocationEligible) {
+            projects = projectRepository.findAllByOrderByNameAscIdAsc();
+        } else {
+            List<ProjectStatus> eligibleStatuses = List.of(ProjectStatus.PLANNED, ProjectStatus.ACTIVE);
+
+            if (currentUserService.hasRole("ADMIN")) {
+                projects = projectRepository.findByStatusInOrderByNameAscIdAsc(eligibleStatuses);
+            } else if (currentUserService.hasRole("MANAGER")) {
+                Long currentEmployeeId = currentUserService.getCurrentEmployee()
+                        .getId();
+
+                projects = projectRepository.findByOwnerIdAndStatusInOrderByNameAscIdAsc(currentEmployeeId,
+                        eligibleStatuses);
+            } else {
+                throw new AccessDeniedException("You do not have permission to manage allocations");
+            }
+        }
+
+        return projects.stream()
                 .map(ProjectMapper::toSummaryResponse)
                 .toList();
     }
@@ -195,21 +214,32 @@ public class ProjectService {
     private void validateStatusRules(Project project, UpdateProjectRequest request) {
 
         ProjectStatus currentStatus = project.getStatus();
+        ProjectStatus requestedStatus = request.status();
 
-        // Terminal projects are permanently read-only.
-        if (currentStatus == ProjectStatus.COMPLETED
-                || currentStatus == ProjectStatus.CANCELLED) {
-            throw new BusinessValidationException(
-                    "Completed or cancelled projects cannot be modified"
-            );
+        if (currentStatus == ProjectStatus.COMPLETED || currentStatus == ProjectStatus.CANCELLED) {
+            throw new BusinessValidationException("Completed or cancelled projects cannot be modified");
         }
 
-        // Once a project is active, its start date cannot change.
-        if (currentStatus == ProjectStatus.ACTIVE
-                && !project.getStartDate().equals(request.startDate())) {
-            throw new BusinessValidationException(
-                    "Project start date cannot be changed once the project is active"
-            );
+        if (currentStatus == ProjectStatus.ACTIVE && !project.getStartDate()
+                .equals(request.startDate())) {
+            throw new BusinessValidationException("Project start date cannot be changed once the project is active");
+        }
+
+        boolean movingToTerminal =
+                requestedStatus == ProjectStatus.COMPLETED || requestedStatus == ProjectStatus.CANCELLED;
+
+        if (movingToTerminal) {
+            validateTerminalTransition(project);
+        }
+    }
+
+    private void validateTerminalTransition(Project project) {
+
+        boolean hasOutstandingAllocations =
+                resourceAllocationRepository.existsByProjectIdAndEndDateIsNullOrProjectIdAndEndDateGreaterThanEqual(project.getId(), project.getId(), LocalDate.now());
+
+        if (hasOutstandingAllocations) {
+            throw new BusinessValidationException("Project cannot be completed or cancelled while current or future " + "allocations exist. End or remove those allocations first");
         }
     }
 
@@ -221,12 +251,20 @@ public class ProjectService {
 
             if (allocation.getStartDate()
                     .isBefore(newStartDate)) {
-                throw new BusinessValidationException("Project dates cannot be updated because existing allocations " + "start before the proposed project start date");
+                throw new BusinessValidationException("Project dates cannot be updated because an existing " +
+                        "allocation" + " starts before the proposed project start date");
             }
 
-            if (newTargetEndDate != null && allocation.getEndDate() != null && allocation.getEndDate()
-                    .isAfter(newTargetEndDate)) {
-                throw new BusinessValidationException("Project dates cannot be updated because existing allocations " + "extend beyond the proposed project end date");
+            if (newTargetEndDate != null) {
+                if (allocation.getEndDate() == null) {
+                    throw new BusinessValidationException("Project target end date cannot be set while open-ended " + "allocations exist. End those allocations first");
+                }
+
+                if (allocation.getEndDate()
+                        .isAfter(newTargetEndDate)) {
+                    throw new BusinessValidationException("Project target end date cannot be before an existing " +
+                            "allocation end date");
+                }
             }
         }
     }

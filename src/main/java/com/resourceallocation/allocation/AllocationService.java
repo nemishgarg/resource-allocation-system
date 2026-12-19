@@ -1,6 +1,7 @@
 package com.resourceallocation.allocation;
 
 import com.resourceallocation.allocation.dto.AllocationResponse;
+import com.resourceallocation.allocation.dto.AllocationStatusFilter;
 import com.resourceallocation.allocation.dto.CreateAllocationRequest;
 import com.resourceallocation.allocation.dto.UpdateAllocationRequest;
 import com.resourceallocation.common.enums.EmploymentStatus;
@@ -17,13 +18,16 @@ import com.resourceallocation.skill.Skill;
 import com.resourceallocation.skill.SkillRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.List;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -72,7 +76,7 @@ public class AllocationService {
 
         allocation = allocationRepository.save(allocation);
 
-        return AllocationMapper.toResponse(allocation);
+        return toAllocationResponse(allocation);
     }
 
     public AllocationResponse updateAllocation(Long allocationId, UpdateAllocationRequest request) {
@@ -102,7 +106,7 @@ public class AllocationService {
 
         allocation = allocationRepository.save(allocation);
 
-        return AllocationMapper.toResponse(allocation);
+        return toAllocationResponse(allocation);
     }
 
     @Transactional(readOnly = true)
@@ -111,14 +115,64 @@ public class AllocationService {
         ResourceAllocation allocation = allocationRepository.findById(allocationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Allocation not found"));
 
-        return AllocationMapper.toResponse(allocation);
+        return toAllocationResponse(allocation);
     }
 
     @Transactional(readOnly = true)
-    public Page<AllocationResponse> getAllocations(Pageable pageable) {
+    public Page<AllocationResponse> getAllocations(Long employeeId, Long projectId, Long skillId,
+                                                   AllocationStatusFilter status, Pageable pageable) {
 
-        return allocationRepository.findAll(pageable)
-                .map(AllocationMapper::toResponse);
+        Specification<ResourceAllocation> specification =
+                Specification.allOf(AllocationSpecifications.hasEmployee(employeeId))
+                .and(AllocationSpecifications.hasProject(projectId))
+                .and(AllocationSpecifications.hasSkill(skillId))
+                .and(AllocationSpecifications.hasStatus(status, LocalDate.now()));
+
+        Pageable sortedPageable = buildAllocationPageable(pageable);
+
+        return allocationRepository.findAll(specification, sortedPageable)
+                .map(this::toAllocationResponse);
+    }
+
+    private Pageable buildAllocationPageable(Pageable pageable) {
+
+        Set<String> allowedFields = Set.of("id", "startDate", "endDate", "allocationPercentage", "employeeName",
+                "projectName", "skillName");
+
+        Sort requestedSort = pageable.getSort();
+
+        if (requestedSort.isUnsorted()) {
+            requestedSort = Sort.by(Sort.Direction.DESC, "id");
+        }
+
+        List<Sort.Order> orders = new ArrayList<>();
+
+        for (Sort.Order order : requestedSort) {
+
+            String property = order.getProperty();
+
+            if (!allowedFields.contains(property)) {
+                throw new BusinessValidationException("Unsupported allocation sort field: " + property);
+            }
+
+            switch (property) {
+                case "employeeName" -> {
+                    orders.add(new Sort.Order(order.getDirection(), "employee.firstName"));
+                    orders.add(new Sort.Order(order.getDirection(), "employee.lastName"));
+                }
+                case "projectName" -> orders.add(new Sort.Order(order.getDirection(), "project.name"));
+                case "skillName" -> orders.add(new Sort.Order(order.getDirection(), "skill.name"));
+                default -> orders.add(order);
+            }
+        }
+
+        // Stable pagination when multiple records have equal sort values.
+        if (orders.stream()
+                .noneMatch(order -> "id".equals(order.getProperty()))) {
+            orders.add(Sort.Order.desc("id"));
+        }
+
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(orders));
     }
 
     @Transactional(readOnly = true)
@@ -128,21 +182,21 @@ public class AllocationService {
                 .getId();
 
         return allocationRepository.findByEmployeeId(employeeId, pageable)
-                .map(AllocationMapper::toResponse);
+                .map(this::toAllocationResponse);
     }
 
     @Transactional(readOnly = true)
     public Page<AllocationResponse> getEmployeeAllocations(Long employeeId, Pageable pageable) {
 
         return allocationRepository.findByEmployeeId(employeeId, pageable)
-                .map(AllocationMapper::toResponse);
+                .map(this::toAllocationResponse);
     }
 
     @Transactional(readOnly = true)
     public Page<AllocationResponse> getProjectAllocations(Long projectId, Pageable pageable) {
 
         return allocationRepository.findByProjectId(projectId, pageable)
-                .map(AllocationMapper::toResponse);
+                .map(this::toAllocationResponse);
     }
 
     public void deleteAllocation(Long allocationId) {
@@ -218,8 +272,16 @@ public class AllocationService {
             throw new BusinessValidationException("Allocation start date cannot be before project start date");
         }
 
-        if (project.getTargetEndDate() != null && endDate != null && endDate.isAfter(project.getTargetEndDate())) {
-            throw new BusinessValidationException("Allocation end date cannot be after project target end date");
+        LocalDate projectEndDate = project.getTargetEndDate();
+
+        if (projectEndDate != null) {
+            if (endDate == null) {
+                throw new BusinessValidationException("Open-ended allocations are not allowed for projects with a " + "target end date");
+            }
+
+            if (endDate.isAfter(projectEndDate)) {
+                throw new BusinessValidationException("Allocation end date cannot be after project target end date");
+            }
         }
     }
 
@@ -253,17 +315,75 @@ public class AllocationService {
             allocations = allocationRepository.findByEmployeeIdAndIdNot(employeeId, allocationId);
         }
 
-        int utilizedPercentage = allocationPercentage;
+        // Date -> change in utilization percentage.
+        Map<LocalDate, Integer> utilizationChanges = new TreeMap<>();
+
+        // The proposed allocation defines the validation window.
+        addUtilizationEvents(utilizationChanges, startDate, endDate, allocationPercentage);
 
         for (ResourceAllocation allocation : allocations) {
-            if (isOverlapping(startDate, endDate, allocation.getStartDate(), allocation.getEndDate())) {
-                utilizedPercentage += allocation.getAllocationPercentage();
+
+            // Ignore existing allocations outside the proposed period.
+            if (!isOverlapping(startDate, endDate, allocation.getStartDate(), allocation.getEndDate())) {
+                continue;
             }
+
+            // Clip the existing allocation start to the proposed start.
+            LocalDate effectiveStart = allocation.getStartDate()
+                    .isBefore(startDate) ? startDate : allocation.getStartDate();
+
+            // Clip the existing allocation end to the proposed end.
+            LocalDate effectiveEnd = getEffectiveClippedEnd(allocation.getEndDate(), endDate);
+
+            addUtilizationEvents(utilizationChanges, effectiveStart, effectiveEnd,
+                    allocation.getAllocationPercentage());
         }
 
-        if (utilizedPercentage > 100) {
-            throw new BusinessValidationException("Employee utilization would exceed 100% during the selected " +
-                    "allocation period");
+        int currentUtilization = 0;
+
+        // TreeMap evaluates utilization chronologically.
+        for (Map.Entry<LocalDate, Integer> event : utilizationChanges.entrySet()) {
+
+            currentUtilization += event.getValue();
+
+            if (currentUtilization > 100) {
+                throw new BusinessValidationException("Employee utilization would exceed 100% during the selected " + "allocation period");
+            }
+        }
+    }
+
+    private LocalDate getEffectiveClippedEnd(LocalDate existingEnd, LocalDate proposedEnd) {
+
+        // Both intervals are open-ended.
+        if (existingEnd == null && proposedEnd == null) {
+            return null;
+        }
+
+        // Existing allocation is open-ended.
+        if (existingEnd == null) {
+            return proposedEnd;
+        }
+
+        // Proposed allocation is open-ended.
+        if (proposedEnd == null) {
+            return existingEnd;
+        }
+
+        // Both are finite: use the earlier end date.
+        return existingEnd.isBefore(proposedEnd) ? existingEnd : proposedEnd;
+    }
+
+    private void addUtilizationEvents(Map<LocalDate, Integer> utilizationChanges, LocalDate startDate,
+                                      LocalDate endDate, Integer allocationPercentage) {
+
+        // Allocation becomes active on its start date.
+        utilizationChanges.merge(startDate, allocationPercentage, Integer::sum);
+
+        // Allocation remains active through its end date (inclusive).
+        // Remove its capacity beginning the following day.
+        if (endDate != null && !endDate.equals(LocalDate.MAX)) {
+            LocalDate releaseDate = endDate.plusDays(1);
+            utilizationChanges.merge(releaseDate, -allocationPercentage, Integer::sum);
         }
     }
 
@@ -289,5 +409,38 @@ public class AllocationService {
                 .equals(currentEmployeeId)) {
             throw new AccessDeniedException("You can only manage allocations for projects you own");
         }
+    }
+
+    private boolean canEditAllocation(ResourceAllocation allocation) {
+
+        if (allocation.getEmployee()
+                .getEmploymentStatus() != EmploymentStatus.ACTIVE) {
+            return false;
+        }
+
+        Project project = allocation.getProject();
+
+        if (project.getStatus() == ProjectStatus.COMPLETED || project.getStatus() == ProjectStatus.CANCELLED) {
+            return false;
+        }
+
+        if (currentUserService.hasRole("ADMIN")) {
+            return true;
+        }
+
+        if (!currentUserService.hasRole("MANAGER")) {
+            return false;
+        }
+
+        Long currentEmployeeId = currentUserService.getCurrentEmployee()
+                .getId();
+
+        return project.getOwner()
+                .getId()
+                .equals(currentEmployeeId);
+    }
+
+    private AllocationResponse toAllocationResponse(ResourceAllocation allocation) {
+        return AllocationMapper.toResponse(allocation, canEditAllocation(allocation));
     }
 }

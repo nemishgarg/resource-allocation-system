@@ -33,5 +33,7 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
     List<Employee> findEligibleProjectOwners(@Param("status") EmploymentStatus status,
                                              @Param("roles") Collection<String> roles);
 
-    List<Employee> findByEmploymentStatusOrderByFirstNameAscLastNameAsc(EmploymentStatus employmentStatus);
+    List<Employee> findByEmploymentStatusOrderByFirstNameAscLastNameAscIdAsc(EmploymentStatus employmentStatus);
+
+    List<Employee> findAllByOrderByFirstNameAscLastNameAscIdAsc();
 }
