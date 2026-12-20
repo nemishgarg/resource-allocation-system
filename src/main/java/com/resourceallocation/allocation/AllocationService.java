@@ -176,27 +176,12 @@ public class AllocationService {
     }
 
     @Transactional(readOnly = true)
-    public Page<AllocationResponse> getMyAllocations(Pageable pageable) {
-
+    public Page<AllocationResponse> getMyAllocations(Long projectId, Long skillId, AllocationStatusFilter status,
+                                                     Pageable pageable) {
         Long employeeId = currentUserService.getCurrentEmployee()
                 .getId();
 
-        return allocationRepository.findByEmployeeId(employeeId, pageable)
-                .map(this::toAllocationResponse);
-    }
-
-    @Transactional(readOnly = true)
-    public Page<AllocationResponse> getEmployeeAllocations(Long employeeId, Pageable pageable) {
-
-        return allocationRepository.findByEmployeeId(employeeId, pageable)
-                .map(this::toAllocationResponse);
-    }
-
-    @Transactional(readOnly = true)
-    public Page<AllocationResponse> getProjectAllocations(Long projectId, Pageable pageable) {
-
-        return allocationRepository.findByProjectId(projectId, pageable)
-                .map(this::toAllocationResponse);
+        return getAllocations(employeeId, projectId, skillId, status, pageable);
     }
 
     public void deleteAllocation(Long allocationId) {
@@ -440,7 +425,26 @@ public class AllocationService {
                 .equals(currentEmployeeId);
     }
 
+    private boolean canDeleteAllocation(ResourceAllocation allocation) {
+
+        if (currentUserService.hasRole("ADMIN")) {
+            return true;
+        }
+
+        if (!currentUserService.hasRole("MANAGER")) {
+            return false;
+        }
+
+        Long currentEmployeeId = currentUserService.getCurrentEmployee()
+                .getId();
+
+        return allocation.getProject()
+                .getOwner()
+                .getId()
+                .equals(currentEmployeeId);
+    }
+
     private AllocationResponse toAllocationResponse(ResourceAllocation allocation) {
-        return AllocationMapper.toResponse(allocation, canEditAllocation(allocation));
+        return AllocationMapper.toResponse(allocation, canEditAllocation(allocation), canDeleteAllocation(allocation));
     }
 }

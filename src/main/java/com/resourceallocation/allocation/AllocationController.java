@@ -46,23 +46,11 @@ public class AllocationController {
     }
 
     @GetMapping("/me")
-    public Page<AllocationResponse> getMyAllocations(Pageable pageable) {
-
-        return allocationService.getMyAllocations(pageable);
-    }
-
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
-    @GetMapping("/employee/{employeeId}")
-    public Page<AllocationResponse> getEmployeeAllocations(@PathVariable Long employeeId, Pageable pageable) {
-
-        return allocationService.getEmployeeAllocations(employeeId, pageable);
-    }
-
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
-    @GetMapping("/project/{projectId}")
-    public Page<AllocationResponse> getProjectAllocations(@PathVariable Long projectId, Pageable pageable) {
-
-        return allocationService.getProjectAllocations(projectId, pageable);
+    public Page<AllocationResponse> getMyAllocations(@RequestParam(required = false) Long projectId,
+                                                     @RequestParam(required = false) Long skillId,
+                                                     @RequestParam(required = false) AllocationStatusFilter status,
+                                                     Pageable pageable) {
+        return allocationService.getMyAllocations(projectId, skillId, status, pageable);
     }
 
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")

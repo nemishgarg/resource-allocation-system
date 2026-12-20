@@ -24,7 +24,9 @@ public record AllocationResponse(
 
         LocalDate endDate,
 
-        boolean canEdit
+        boolean canEdit,
+
+        boolean canDelete
 
 ) {
 }

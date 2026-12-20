@@ -10,7 +10,7 @@ public final class AllocationMapper {
     private AllocationMapper() {
     }
 
-    public static AllocationResponse toResponse(ResourceAllocation allocation, boolean canEdit) {
+    public static AllocationResponse toResponse(ResourceAllocation allocation, boolean canEdit, boolean canDelete) {
 
         return AllocationResponse.builder()
                 .id(allocation.getId())
@@ -23,6 +23,7 @@ public final class AllocationMapper {
                 .startDate(allocation.getStartDate())
                 .endDate(allocation.getEndDate())
                 .canEdit(canEdit)
+                .canDelete(canDelete)
                 .build();
     }
 }
