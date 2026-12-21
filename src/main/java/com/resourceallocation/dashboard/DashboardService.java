@@ -104,7 +104,8 @@ public class DashboardService {
                 .toList();
     }
 
-    public List<StaffingGapResponse> getStaffingGaps(LocalDate evaluationDate, Long projectIdFilter) {
+    public List<StaffingGapResponse> getStaffingGaps(LocalDate evaluationDate, Long projectIdFilter,
+                                                     boolean includeZeroGaps) {
 
         List<Project> projects;
 
@@ -120,7 +121,7 @@ public class DashboardService {
                 .flatMap(project -> projectRequirementRepository.findByProjectId(project.getId())
                         .stream())
                 .map(requirement -> calculateProjectSkillCapacity(requirement, evaluationDate))
-                .filter(capacity -> capacity.gapCapacity() > 0)
+                .filter(capacity -> includeZeroGaps || capacity.gapCapacity() > 0)
                 .map(capacity -> new StaffingGapResponse(capacity.project()
                         .getId(), capacity.project()
                         .getProjectCode(), capacity.project()

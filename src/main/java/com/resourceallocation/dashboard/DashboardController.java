@@ -36,9 +36,10 @@ public class DashboardController {
 
     @GetMapping("/staffing-gaps")
     public List<StaffingGapResponse> getStaffingGaps(@RequestParam(required = false) @DateTimeFormat(iso =
-            DateTimeFormat.ISO.DATE) LocalDate evaluationDate, @RequestParam(required = false) Long projectId) {
+            DateTimeFormat.ISO.DATE) LocalDate evaluationDate, @RequestParam(required = false) Long projectId,
+                                                     @RequestParam(defaultValue = "false") boolean includeZeroGaps) {
 
-        return dashboardService.getStaffingGaps(getEvaluationDate(evaluationDate), projectId);
+        return dashboardService.getStaffingGaps(getEvaluationDate(evaluationDate), projectId, includeZeroGaps);
     }
 
     @GetMapping("/project-status")
