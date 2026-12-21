@@ -1,5 +1,6 @@
 package com.resourceallocation.employee;
 
+import com.resourceallocation.common.enums.EmploymentStatus;
 import com.resourceallocation.employee.dto.*;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -33,8 +34,12 @@ public class EmployeeController {
     }
 
     @GetMapping
-    public Page<EmployeeResponse> getEmployees(Pageable pageable) {
-        return employeeService.getEmployees(pageable);
+    public Page<EmployeeResponse> getEmployees(@RequestParam(required = false) String search, @RequestParam(required
+            = false) String email, @RequestParam(required = false) Long designationId,
+                                               @RequestParam(required = false) EmploymentStatus employmentStatus,
+                                               @RequestParam(required = false) Long managerId, Pageable pageable) {
+
+        return employeeService.getEmployees(search, email, designationId, employmentStatus, managerId, pageable);
     }
 
     @GetMapping("/summary")
@@ -62,6 +67,7 @@ public class EmployeeController {
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/{employeeId}/roles")
     public EmployeeRolesResponse getEmployeeRoles(@PathVariable Long employeeId) {
+
         return employeeService.getEmployeeRoles(employeeId);
     }
 
@@ -69,6 +75,7 @@ public class EmployeeController {
     @PatchMapping("/{employeeId}/deactivate")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deactivateEmployee(@PathVariable Long employeeId) {
+
         employeeService.deactivateEmployee(employeeId);
     }
 }

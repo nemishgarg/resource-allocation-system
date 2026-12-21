@@ -34,6 +34,11 @@ import java.util.*;
 @Transactional
 public class AllocationService {
 
+    private static final int MAX_PAGE_SIZE = 100;
+
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "startDate", "endDate", "allocationPercentage"
+            , "employeeName", "projectName", "skillName");
+
     private final ResourceAllocationRepository allocationRepository;
 
     private final EmployeeRepository employeeRepository;
@@ -136,8 +141,13 @@ public class AllocationService {
 
     private Pageable buildAllocationPageable(Pageable pageable) {
 
-        Set<String> allowedFields = Set.of("id", "startDate", "endDate", "allocationPercentage", "employeeName",
-                "projectName", "skillName");
+        if (pageable.isUnpaged()) {
+            throw new BusinessValidationException("Employee listing requires pagination");
+        }
+
+        if (pageable.getPageSize() > MAX_PAGE_SIZE) {
+            throw new BusinessValidationException("Page size cannot exceed " + MAX_PAGE_SIZE);
+        }
 
         Sort requestedSort = pageable.getSort();
 
@@ -151,7 +161,7 @@ public class AllocationService {
 
             String property = order.getProperty();
 
-            if (!allowedFields.contains(property)) {
+            if (!ALLOWED_SORT_FIELDS.contains(property)) {
                 throw new BusinessValidationException("Unsupported allocation sort field: " + property);
             }
 

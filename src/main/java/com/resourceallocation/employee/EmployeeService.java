@@ -19,12 +19,16 @@ import com.resourceallocation.user.User;
 import com.resourceallocation.user.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -39,18 +43,35 @@ public class EmployeeService {
     private static final String EMPLOYEE_ROLE = "EMPLOYEE";
     private static final String MANAGER_ROLE = "MANAGER";
     private static final String ADMIN_ROLE = "ADMIN";
+
     private static final Set<String> ALLOWED_ROLES = Set.of(EMPLOYEE_ROLE, MANAGER_ROLE, ADMIN_ROLE);
+
     private static final Set<ProjectStatus> OPEN_PROJECT_STATUSES = Set.of(ProjectStatus.PLANNED, ProjectStatus.ACTIVE);
 
+    private static final int MAX_SEARCH_LENGTH = 100;
+    private static final int MAX_PAGE_SIZE = 100;
+
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "employeeCode", "employeeName", "email",
+            "designationName", "managerName", "employmentStatus", "joinDate");
+
     private final EmployeeRepository employeeRepository;
+
     private final UserRepository userRepository;
+
     private final RoleRepository roleRepository;
+
     private final DesignationRepository designationRepository;
+
     private final SkillRepository skillRepository;
+
     private final ResourceAllocationRepository resourceAllocationRepository;
+
     private final ProjectRepository projectRepository;
+
     private final RefreshTokenRepository refreshTokenRepository;
+
     private final CurrentUserService currentUserService;
+
     private final PasswordEncoder passwordEncoder;
 
     public EmployeeResponse createEmployee(CreateEmployeeRequest request) {
@@ -104,10 +125,80 @@ public class EmployeeService {
     }
 
     @Transactional(readOnly = true)
-    public Page<EmployeeResponse> getEmployees(Pageable pageable) {
+    public Page<EmployeeResponse> getEmployees(String search, String email, Long designationId,
+                                               EmploymentStatus employmentStatus, Long managerId, Pageable pageable) {
 
-        return employeeRepository.findAll(pageable)
+        validateSearchLength(search, "Search");
+        validateSearchLength(email, "Email");
+
+        Specification<Employee> specification = Specification.allOf(EmployeeSpecifications.hasSearch(search),
+                EmployeeSpecifications.hasEmail(email), EmployeeSpecifications.hasDesignation(designationId),
+                EmployeeSpecifications.hasEmploymentStatus(employmentStatus),
+                EmployeeSpecifications.hasManager(managerId));
+
+        Pageable sortedPageable = buildEmployeePageable(pageable);
+
+        return employeeRepository.findAll(specification, sortedPageable)
                 .map(EmployeeMapper::toResponse);
+    }
+
+    private void validateSearchLength(String value, String fieldName) {
+
+        if (value != null && value.trim()
+                .length() > MAX_SEARCH_LENGTH) {
+            throw new BusinessValidationException(fieldName + " must not exceed " + MAX_SEARCH_LENGTH + " characters");
+        }
+    }
+
+    private Pageable buildEmployeePageable(Pageable pageable) {
+
+        if (pageable.isUnpaged()) {
+            throw new BusinessValidationException("Employee listing requires pagination");
+        }
+
+        if (pageable.getPageSize() > MAX_PAGE_SIZE) {
+            throw new BusinessValidationException("Page size cannot exceed " + MAX_PAGE_SIZE);
+        }
+
+        Sort requestedSort = pageable.getSort();
+
+        if (requestedSort.isUnsorted()) {
+            requestedSort = Sort.by(Sort.Order.desc("id"));
+        }
+
+        List<Sort.Order> orders = new ArrayList<>();
+
+        for (Sort.Order order : requestedSort) {
+
+            String property = order.getProperty();
+
+            if (!ALLOWED_SORT_FIELDS.contains(property)) {
+                throw new BusinessValidationException("Unsupported employee sort field: " + property);
+            }
+
+            switch (property) {
+                case "employeeName" -> {
+                    orders.add(new Sort.Order(order.getDirection(), "firstName"));
+                    orders.add(new Sort.Order(order.getDirection(), "lastName"));
+                }
+                case "email" -> orders.add(new Sort.Order(order.getDirection(), "user.email"));
+                case "designationName" -> orders.add(new Sort.Order(order.getDirection(), "designation.name"));
+                case "managerName" -> {
+                    orders.add(new Sort.Order(order.getDirection(), "manager.firstName"));
+                    orders.add(new Sort.Order(order.getDirection(), "manager.lastName"));
+                }
+                default -> orders.add(order);
+            }
+        }
+
+        boolean hasIdSort = orders.stream()
+                .anyMatch(order -> "id".equals(order.getProperty()));
+
+        if (!hasIdSort) {
+            orders.add(Sort.Order.desc("id"));
+        }
+
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(orders));
     }
 
     public EmployeeResponse updateEmployee(Long employeeId, UpdateEmployeeRequest request) {
@@ -120,6 +211,7 @@ public class EmployeeService {
 
         if (request.managerId() != null && request.managerId()
                 .equals(employeeId)) {
+
             throw new BusinessValidationException("Employee cannot be assigned as their own manager");
         }
 
@@ -132,6 +224,7 @@ public class EmployeeService {
                 .collect(Collectors.toSet());
 
         for (Skill existingSkill : employee.getSkills()) {
+
             if (!requestedSkillIds.contains(existingSkill.getId())) {
                 validateSkillRemoval(employee, existingSkill);
             }
@@ -154,15 +247,11 @@ public class EmployeeService {
         List<Employee> employees;
 
         if (managerOrAdminOnly) {
-            // Project-owner dropdown always requires ACTIVE employees
-            // with MANAGER or ADMIN roles.
             employees = employeeRepository.findEligibleProjectOwners(EmploymentStatus.ACTIVE, List.of(MANAGER_ROLE,
                     ADMIN_ROLE));
         } else if (includeInactive) {
-            // Historical allocation filtering needs all employees.
             employees = employeeRepository.findAllByOrderByFirstNameAscLastNameAscIdAsc();
         } else {
-            // Default: ACTIVE employees only.
             employees =
                     employeeRepository.findByEmploymentStatusOrderByFirstNameAscLastNameAscIdAsc(EmploymentStatus.ACTIVE);
         }
@@ -206,10 +295,12 @@ public class EmployeeService {
                 (existingRoles.contains(MANAGER_ROLE) || existingRoles.contains(ADMIN_ROLE)) && !requestedRoles.contains(MANAGER_ROLE) && !requestedRoles.contains(ADMIN_ROLE);
 
         if (employee.getEmploymentStatus() != EmploymentStatus.ACTIVE && (requestedRoles.contains(MANAGER_ROLE) || requestedRoles.contains(ADMIN_ROLE))) {
+
             throw new BusinessValidationException("Inactive employees cannot receive elevated roles");
         }
 
         if (removingAdmin) {
+
             if (userRepository.countActiveAdmins() <= 1) {
                 throw new BusinessValidationException("Cannot remove ADMIN access. At least one active administrator "
                         + "must remain");
@@ -219,19 +310,22 @@ public class EmployeeService {
                     .equals(currentUserService.getCurrentUserId());
 
             if (selfDemotion && !Boolean.TRUE.equals(request.confirmSelfDemotion())) {
+
                 throw new BusinessValidationException("Explicit confirmation is required to remove your own ADMIN " + "access");
             }
         }
 
         if (removingManagementEligibility && projectRepository.existsByOwnerIdAndStatusIn(employeeId,
                 OPEN_PROJECT_STATUSES)) {
+
             throw new BusinessValidationException("Employee owns planned or active projects. Transfer project " +
-                    "ownership before removing management roles");
+                    "ownership before removing management " + "roles");
         }
 
         Set<Role> roles = new HashSet<>();
 
         for (String roleName : requestedRoles) {
+
             Role role = roleRepository.findByName(roleName)
                     .orElseThrow(() -> new ResourceNotFoundException("Role not found: " + roleName));
 
@@ -306,6 +400,7 @@ public class EmployeeService {
 
     @Transactional(readOnly = true)
     public EmployeeRolesResponse getEmployeeRoles(Long employeeId) {
+
         Employee employee = employeeRepository.findById(employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found"));
 
@@ -338,23 +433,22 @@ public class EmployeeService {
                         .getId())
                 .orElseThrow(() -> new ResourceNotFoundException("User account not found"));
 
-        // Prevent deactivating the last active administrator.
         boolean isAdmin = user.getRoles()
                 .stream()
                 .map(Role::getName)
                 .anyMatch(ADMIN_ROLE::equals);
 
         if (isAdmin && Boolean.TRUE.equals(user.getIsActive()) && userRepository.countActiveAdmins() <= 1) {
+
             throw new BusinessValidationException("Cannot deactivate the last active administrator");
         }
 
-        // An active project must retain an eligible owner.
         if (projectRepository.existsByOwnerIdAndStatusIn(employeeId, OPEN_PROJECT_STATUSES)) {
+
             throw new BusinessValidationException("Employee owns planned or active projects. Transfer project " +
                     "ownership before deactivation");
         }
 
-        // Preserve current and future allocation integrity.
         boolean hasCurrentOrFutureAllocations =
                 resourceAllocationRepository.existsByEmployeeIdAndEndDateIsNullOrEmployeeIdAndEndDateGreaterThanEqual(employeeId, employeeId, LocalDate.now());
 
@@ -362,14 +456,12 @@ public class EmployeeService {
             throw new BusinessValidationException("Employee has active or future allocations. End or remove these " + "allocations before deactivation");
         }
 
-        // Update employment and account status together.
         employee.setEmploymentStatus(EmploymentStatus.INACTIVE);
         user.setIsActive(false);
 
         employeeRepository.save(employee);
         userRepository.save(user);
 
-        // Invalidate all existing refresh sessions.
         refreshTokenRepository.revokeAllByUserId(user.getId());
     }
 }
