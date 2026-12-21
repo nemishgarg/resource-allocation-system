@@ -15,12 +15,16 @@ import com.resourceallocation.skill.Skill;
 import com.resourceallocation.skill.SkillRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -29,6 +33,12 @@ import java.util.Set;
 @RequiredArgsConstructor
 @Transactional
 public class ProjectService {
+
+    private static final int MAX_SEARCH_LENGTH = 100;
+    private static final int MAX_PAGE_SIZE = 100;
+
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "projectCode", "projectName", "ownerName",
+            "status", "targetEndDate");
 
     private final ProjectRepository projectRepository;
 
@@ -82,10 +92,72 @@ public class ProjectService {
     }
 
     @Transactional(readOnly = true)
-    public Page<ProjectListResponse> getProjects(Pageable pageable) {
+    public Page<ProjectListResponse> getProjects(String search, Long ownerId, ProjectStatus status, Pageable pageable) {
 
-        return projectRepository.findAll(pageable)
+        validateSearchLength(search);
+
+        Pageable sortedPageable = buildProjectPageable(pageable);
+
+        Specification<Project> specification = Specification.allOf(ProjectSpecifications.hasSearch(search),
+                ProjectSpecifications.hasOwner(ownerId), ProjectSpecifications.hasStatus(status));
+
+        return projectRepository.findAll(specification, sortedPageable)
                 .map(ProjectMapper::toListResponse);
+    }
+
+    private Pageable buildProjectPageable(Pageable pageable) {
+
+        if (pageable.isUnpaged()) {
+            throw new BusinessValidationException("Project listing requires pagination");
+        }
+
+        if (pageable.getPageSize() > MAX_PAGE_SIZE) {
+            throw new BusinessValidationException("Page size cannot exceed " + MAX_PAGE_SIZE);
+        }
+
+        Sort requestedSort = pageable.getSort();
+
+        if (requestedSort.isUnsorted()) {
+            requestedSort = Sort.by(Sort.Order.desc("id"));
+        }
+
+        List<Sort.Order> orders = new ArrayList<>();
+
+        for (Sort.Order order : requestedSort) {
+
+            String property = order.getProperty();
+
+            if (!ALLOWED_SORT_FIELDS.contains(property)) {
+                throw new BusinessValidationException("Unsupported project sort field: " + property);
+            }
+
+            switch (property) {
+                case "projectName" -> orders.add(new Sort.Order(order.getDirection(), "name"));
+                case "ownerName" -> {
+                    orders.add(new Sort.Order(order.getDirection(), "owner.firstName"));
+                    orders.add(new Sort.Order(order.getDirection(), "owner.lastName"));
+                }
+                default -> orders.add(order);
+            }
+        }
+
+        boolean hasIdSort = orders.stream()
+                .anyMatch(order -> "id".equals(order.getProperty()));
+
+        if (!hasIdSort) {
+            orders.add(Sort.Order.desc("id"));
+        }
+
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(orders));
+    }
+
+    private void validateSearchLength(String search) {
+
+        if (search != null && search.trim()
+                .length() > MAX_SEARCH_LENGTH) {
+
+            throw new BusinessValidationException("Search must not exceed " + MAX_SEARCH_LENGTH + " characters");
+        }
     }
 
     @Transactional(readOnly = true)

@@ -1,5 +1,6 @@
 package com.resourceallocation.project;
 
+import com.resourceallocation.common.enums.ProjectStatus;
 import com.resourceallocation.project.dto.*;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -33,9 +34,12 @@ public class ProjectController {
     }
 
     @GetMapping
-    public Page<ProjectListResponse> getProjects(Pageable pageable) {
+    public Page<ProjectListResponse> getProjects(@RequestParam(required = false) String search,
+                                                 @RequestParam(required = false) Long ownerId,
+                                                 @RequestParam(required = false) ProjectStatus status,
+                                                 Pageable pageable) {
 
-        return projectService.getProjects(pageable);
+        return projectService.getProjects(search, ownerId, status, pageable);
     }
 
     @GetMapping("/summary")
