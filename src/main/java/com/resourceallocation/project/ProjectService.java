@@ -288,6 +288,8 @@ public class ProjectService {
         ProjectStatus currentStatus = project.getStatus();
         ProjectStatus requestedStatus = request.status();
 
+        LocalDate today = LocalDate.now();
+
         if (currentStatus == ProjectStatus.COMPLETED || currentStatus == ProjectStatus.CANCELLED) {
             throw new BusinessValidationException("Completed or cancelled projects cannot be modified");
         }
@@ -295,6 +297,24 @@ public class ProjectService {
         if (currentStatus == ProjectStatus.ACTIVE && !project.getStartDate()
                 .equals(request.startDate())) {
             throw new BusinessValidationException("Project start date cannot be changed once the project is active");
+        }
+
+        if (currentStatus == ProjectStatus.PLANNED) {
+            if (requestedStatus == ProjectStatus.COMPLETED) {
+                throw new BusinessValidationException("A planned project cannot be completed directly. Activate it " +
+                        "first");
+            }
+
+            if (requestedStatus == ProjectStatus.ACTIVE && request.startDate()
+                    .isAfter(today)) {
+                throw new BusinessValidationException("Project cannot be activated before its start date");
+            }
+        }
+
+        if (currentStatus == ProjectStatus.ACTIVE && requestedStatus == ProjectStatus.PLANNED && project.getStartDate()
+                .isBefore(today)) {
+            throw new BusinessValidationException("An active project cannot be moved back to planned after its start " +
+                    "date");
         }
 
         boolean movingToTerminal =
