@@ -37,7 +37,7 @@ public class AuthenticationController {
         ResponseCookie refreshTokenCookie = ResponseCookie.from("refreshToken", result.refreshToken())
                 .httpOnly(true)
                 .secure(secureCookie)
-                .sameSite("Strict")
+                .sameSite("None")
                 .path("/")
                 .maxAge(jwtProperties.getRefreshTokenExpirationMs() / 1000)
                 .build();
@@ -69,7 +69,7 @@ public class AuthenticationController {
         ResponseCookie deleteCookie = ResponseCookie.from("refreshToken", "")
                 .httpOnly(true)
                 .secure(secureCookie)
-                .sameSite("Strict")
+                .sameSite("None")
                 .path("/")
                 .maxAge(0)
                 .build();
