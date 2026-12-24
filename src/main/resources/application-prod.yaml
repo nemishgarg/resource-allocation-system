@@ -3,28 +3,42 @@ spring:
     name: resource-allocation-system
 
   datasource:
-    url: jdbc:postgresql://localhost:5432/resource_allocation
-    username: postgres
-    password: postgres
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+    hikari:
+      maximum-pool-size: 3
+      minimum-idle: 0
 
   jpa:
     hibernate:
       ddl-auto: validate
 
-    show-sql: true
-
+    show-sql: false
+    
     properties:
       hibernate:
-        format_sql: true
+        format_sql: false
+
+  flyway:
+    enabled: true
+
+server:
+  port: ${PORT:8080}
 
 management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
   endpoint:
     health:
-      show-details: when-authorized
+      show-details: never
 
 jwt:
-  # Base64 encoded 512-bit secret. Override via environment variable.
-  secret-key: REPLACE_WITH_BASE64_ENCODED_512_BIT_SECRET_KEY
+  secret-key: ${JWT_SECRET}
 
   # 15 minutes
   access-token-expiration-ms: 900000
